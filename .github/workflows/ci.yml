@@ -1,0 +1,18 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet restore SnapDo.slnx
+      - run: dotnet build SnapDo.slnx --no-restore -c Release
+      - run: dotnet test SnapDo.slnx --no-build -c Release

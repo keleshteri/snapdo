@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SnapDo.App/SnapDo.App.csproj" />
+    <Project Path="src/SnapDo.Core/SnapDo.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SnapDo.Tests/SnapDo.Tests.csproj" />
+  </Folder>
+</Solution>
