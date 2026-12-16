@@ -51,7 +51,7 @@ public class TodoistClientTests
         Assert.Equal("Review PR", json.RootElement.GetProperty("content").GetString());
         Assert.Equal("proj9", json.RootElement.GetProperty("project_id").GetString());
         var description = json.RootElement.GetProperty("description").GetString()!;
-        Assert.Contains("From Google Chrome · PR #1", description);
+        Assert.Contains("From GitHub · PR #1", description);
         Assert.Contains("https://github.com/x/y/pull/1", description);
     }
 

@@ -33,26 +33,31 @@ public sealed class TodoistClient : ITaskSyncProvider, IDisposable
     private readonly bool _ownsHttp;
 
     /// <param name="projectId">Project for new tasks; null means the Inbox.</param>
-    public TodoistClient(string token, string? projectId = null, HttpMessageHandler? handler = null, Uri? baseAddress = null)
+    /// <param name="addSourceLabel">Label captured tasks with where they came from, e.g. "slack".</param>
+    public TodoistClient(string token, string? projectId = null, HttpMessageHandler? handler = null, Uri? baseAddress = null,
+        bool addSourceLabel = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(token);
         ProjectId = projectId;
+        AddSourceLabel = addSourceLabel;
         _http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
         _ownsHttp = true;
         _http.BaseAddress = baseAddress ?? DefaultBaseAddress;
         _http.Timeout = TimeSpan.FromSeconds(20);
         _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Trim());
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("SnapDo/3");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("SnapDo/5");
     }
 
     public string Name => "Todoist";
 
     public string? ProjectId { get; }
 
+    public bool AddSourceLabel { get; }
+
     public async Task<string> CreateTaskAsync(TaskItem task, CancellationToken ct = default)
     {
         var (content, description) = BuildContent(task);
-        var body = new CreateTaskRequest(content, description, ProjectId);
+        var body = new CreateTaskRequest(content, description, ProjectId, BuildLabels(task));
         var created = await SendAsync<IdOnly>(HttpMethod.Post, "tasks", body, ct);
         return created?.Id ?? throw new SyncException(SyncFailure.Rejected, "Todoist returned no task id.");
     }
@@ -135,6 +140,17 @@ public sealed class TodoistClient : ITaskSyncProvider, IDisposable
         }
         description.Append("Captured with SnapDo");
         return (content, description.ToString());
+    }
+
+    /// <summary>The source label for a captured task ("slack", "clickup"…), or null when off or typed by hand.</summary>
+    public List<string>? BuildLabels(TaskItem task)
+    {
+        if (!AddSourceLabel || task.Source is null || task.Source.IsEmpty)
+        {
+            return null;
+        }
+        var tag = SourceTag.For(task.Source);
+        return tag.Key == SourceTag.ManualKey ? null : [tag.Key];
     }
 
     private async IAsyncEnumerable<T> PagesAsync<T>(string path, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
@@ -224,7 +240,7 @@ public sealed class TodoistClient : ITaskSyncProvider, IDisposable
         }
     }
 
-    private sealed record CreateTaskRequest(string Content, string? Description, string? ProjectId);
+    private sealed record CreateTaskRequest(string Content, string? Description, string? ProjectId, List<string>? Labels);
 
     private sealed record IdOnly(string Id);
 

@@ -16,6 +16,8 @@ public partial class MainWindow : Window
     private readonly string _hotkey;
     private readonly SyncService _sync;
     private readonly Action _showSettings;
+    private string? _filterKey;
+    private bool _updatingFilter;
 
     /// <summary>When false, closing the window just hides it back to the tray.</summary>
     public bool AllowClose { get; set; }
@@ -37,10 +39,30 @@ public partial class MainWindow : Window
     public void Refresh()
     {
         var tasks = _store.GetAll();
-        TaskList.ItemsSource = tasks.Select(t => new TaskRow(t)).ToList();
+
+        // Rebuild the source dropdown, keeping the current choice while that source still has tasks.
+        var options = SourceFilter.Options(tasks);
+        var chosen = options.FirstOrDefault(o => o.Key == _filterKey) ?? options[0];
+        _filterKey = chosen.Key;
+        _updatingFilter = true;
+        SourceFilterBox.ItemsSource = options;
+        SourceFilterBox.SelectedItem = chosen;
+        _updatingFilter = false;
+
+        TaskList.ItemsSource = SourceFilter.Apply(tasks, _filterKey).Select(t => new TaskRow(t)).ToList();
         var open = tasks.Count(t => !t.IsDone);
         StatusText.Text = $"Select text anywhere and press {_hotkey} to capture it.  ·  {open} open / {tasks.Count} total";
         ToolTip = AppPaths.DatabasePath;
+    }
+
+    private void OnSourceFilterChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_updatingFilter || SourceFilterBox.SelectedItem is not SourceFilterOption option)
+        {
+            return;
+        }
+        _filterKey = option.Key;
+        Refresh();
     }
 
     private void OnAddClicked(object sender, RoutedEventArgs e)

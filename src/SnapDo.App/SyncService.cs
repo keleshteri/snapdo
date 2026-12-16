@@ -15,6 +15,10 @@ public sealed class SyncService : IDisposable
     public const string ProjectNameKey = "todoist.project_name";
     public const string UserIdKey = "todoist.user_id";
     public const string UserNameKey = "todoist.user_name";
+    public const string SourceLabelsKey = "todoist.source_labels";
+
+    /// <summary>Source labels in Todoist are on unless the user turned them off.</summary>
+    public static bool SourceLabelsEnabled(TaskStore store) => store.GetSetting(SourceLabelsKey) != "0";
 
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan Debounce = TimeSpan.FromSeconds(3);
@@ -66,7 +70,7 @@ public sealed class SyncService : IDisposable
             return;
         }
 
-        _client = new TodoistClient(token, _store.GetSetting(ProjectIdKey));
+        _client = new TodoistClient(token, _store.GetSetting(ProjectIdKey), addSourceLabel: SourceLabelsEnabled(_store));
         _engine = new SyncEngine(_store, _client);
         _intervalTimer.Start();
         SetStatus($"Todoist: connected{ProjectSuffix()}");

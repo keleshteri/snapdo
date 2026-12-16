@@ -19,12 +19,27 @@
             <TextBox x:Name="NewTaskText" VerticalContentAlignment="Center" Height="28" />
         </DockPanel>
 
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <TextBlock Text="Show tasks from:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="Gray" />
+            <ComboBox x:Name="SourceFilterBox" Width="220" HorizontalAlignment="Left"
+                      DisplayMemberPath="Label" SelectionChanged="OnSourceFilterChanged" />
+        </DockPanel>
+
         <ListBox x:Name="TaskList" HorizontalContentAlignment="Stretch" KeyDown="OnTaskListKeyDown"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  ToolTip="Select a task and press Delete to remove it">
             <ListBox.ItemTemplate>
                 <DataTemplate>
                     <DockPanel Margin="0,3">
+                        <Grid DockPanel.Dock="Left" Width="18" Height="18" Margin="0,1,6,0"
+                              VerticalAlignment="Top" ToolTip="{Binding SourceToolTip}">
+                            <Image Source="{Binding Icon}" Width="16" Height="16"
+                                   Visibility="{Binding IconVisibility}" RenderOptions.BitmapScalingMode="HighQuality" />
+                            <Border CornerRadius="4" Background="{Binding BadgeBrush}" Visibility="{Binding BadgeVisibility}">
+                                <TextBlock Text="{Binding BadgeLetter}" Foreground="White" FontSize="10" FontWeight="Bold"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                        </Grid>
                         <Button DockPanel.Dock="Right" Content="Open" Padding="10,1" Margin="8,0,0,0"
                                 VerticalAlignment="Center"
                                 Tag="{Binding}" ToolTip="{Binding OpenToolTip}"
