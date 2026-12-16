@@ -5,20 +5,22 @@ using SnapDo.Core;
 namespace SnapDo.App;
 
 /// <summary>
-/// Small always-on-top popup that opens on the hotkey, pre-filled with the captured text.
-/// Enter saves, Esc or clicking elsewhere cancels.
+/// Small always-on-top popup that opens on the hotkey, pre-filled with the captured text
+/// and showing where it came from. Enter saves, Esc or clicking elsewhere cancels.
 /// </summary>
 public partial class QuickAddWindow : Window
 {
     private readonly TaskStore _store;
+    private TaskSource? _source;
     private bool _closing;
 
     /// <summary>Raised after a task has been saved.</summary>
     public event EventHandler<TaskItem>? TaskAdded;
 
-    public QuickAddWindow(TaskStore store, string? capturedText, string? note)
+    public QuickAddWindow(TaskStore store, string? capturedText, string? note, TaskSource? source)
     {
         _store = store;
+        _source = source is { IsEmpty: false } ? source : null;
         InitializeComponent();
 
         TaskTextBox.Text = TaskText.Normalize(capturedText);
@@ -26,6 +28,12 @@ public partial class QuickAddWindow : Window
         {
             NoteText.Text = note;
             NoteText.Visibility = Visibility.Visible;
+        }
+        if (_source is not null)
+        {
+            SourceText.Text = $"from {_source.Label}";
+            SourcePanel.ToolTip = _source.Url ?? _source.WindowTitle;
+            SourcePanel.Visibility = Visibility.Visible;
         }
 
         Loaded += (_, _) =>
@@ -35,6 +43,13 @@ public partial class QuickAddWindow : Window
             TaskTextBox.SelectAll();
         };
         Deactivated += (_, _) => CloseOnce();
+    }
+
+    private void OnRemoveSourceClicked(object sender, RoutedEventArgs e)
+    {
+        _source = null;
+        SourcePanel.Visibility = Visibility.Collapsed;
+        TaskTextBox.Focus();
     }
 
     private void OnTaskTextPreviewKeyDown(object sender, KeyEventArgs e)
@@ -61,7 +76,7 @@ public partial class QuickAddWindow : Window
 
         try
         {
-            var item = _store.Add(text);
+            var item = _store.Add(text, _source);
             TaskAdded?.Invoke(this, item);
             CloseOnce();
         }

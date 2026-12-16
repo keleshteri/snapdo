@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using SnapDo.App.Capture;
 using SnapDo.Core;
 
 namespace SnapDo.App;
@@ -27,7 +28,7 @@ public partial class MainWindow : Window
     public void Refresh()
     {
         var tasks = _store.GetAll();
-        TaskList.ItemsSource = tasks;
+        TaskList.ItemsSource = tasks.Select(t => new TaskRow(t)).ToList();
         var open = tasks.Count(t => !t.IsDone);
         StatusText.Text = $"Select text anywhere and press {_hotkey} to capture it.  ·  {open} open / {tasks.Count} total";
         ToolTip = AppPaths.DatabasePath;
@@ -55,11 +56,19 @@ public partial class MainWindow : Window
 
     private void OnTaskListKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key == System.Windows.Input.Key.Delete && TaskList.SelectedItem is TaskItem item)
+        if (e.Key == System.Windows.Input.Key.Delete && TaskList.SelectedItem is TaskRow row)
         {
-            _store.Delete(item.Id);
+            _store.Delete(row.Id);
             Refresh();
             e.Handled = true;
+        }
+    }
+
+    private void OnOpenSourceClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: TaskRow { Item.Source: { } source } })
+        {
+            SourceOpener.Open(source);
         }
     }
 

@@ -96,25 +96,36 @@ public partial class App : Application
         _capturing = true;
         string? text = null;
         string? note = null;
+        TaskSource? source = null;
         try
         {
+            // Read the foreground window first: the popup will take focus later.
             var app = ForegroundApp.Current();
-            if (app.IsSnapDo)
+            if (!app.IsSnapDo)
             {
-                // Pressed inside SnapDo itself: just open an empty popup.
-            }
-            else if (!CaptureSafety.IsSafeToCopy(app.ProcessName))
-            {
-                note = $"Text capture is skipped in terminals ({app.ProcessName}) so Ctrl+C can't stop a running program. " +
-                       "Copy the text yourself and paste it here.";
-            }
-            else
-            {
-                text = await SelectionCapture.CaptureAsync();
-                if (string.IsNullOrWhiteSpace(text))
+                // Read the browser URL in parallel with the text capture. Never for private windows.
+                var urlTask = app.IsPrivateWindow
+                    ? Task.FromResult<string?>(null)
+                    : BrowserUrlReader.TryReadAsync(app.Handle, app.BrowserKind, UrlReadTimeout);
+
+                if (!CaptureSafety.IsSafeToCopy(app.ProcessName))
                 {
-                    note = "No selected text found. Type your task.";
+                    note = $"Text capture is skipped in terminals ({app.ProcessName}) so Ctrl+C can't stop a running program. " +
+                           "Copy the text yourself and paste it here.";
                 }
+                else
+                {
+                    text = await SelectionCapture.CaptureAsync();
+                    if (string.IsNullOrWhiteSpace(text))
+                    {
+                        note = "No selected text found. Type your task.";
+                    }
+                }
+
+                // Private windows: keep only the app name, not the page title or URL.
+                source = app.IsPrivateWindow
+                    ? new TaskSource(app.AppName, app.ProcessName, app.ExePath, null, null)
+                    : new TaskSource(app.AppName, app.ProcessName, app.ExePath, app.WindowTitle, await urlTask);
             }
         }
         catch (Exception ex)
@@ -127,10 +138,12 @@ public partial class App : Application
             _capturing = false;
         }
 
-        ShowQuickAdd(text, note);
+        ShowQuickAdd(text, note, source);
     }
 
-    private void ShowQuickAdd(string? text, string? note)
+    private static readonly TimeSpan UrlReadTimeout = TimeSpan.FromSeconds(1);
+
+    private void ShowQuickAdd(string? text, string? note, TaskSource? source = null)
     {
         if (_quickAdd is not null)
         {
@@ -138,7 +151,7 @@ public partial class App : Application
             return;
         }
 
-        _quickAdd = new QuickAddWindow(Store, text, note);
+        _quickAdd = new QuickAddWindow(Store, text, note, source);
         _quickAdd.TaskAdded += (_, _) =>
         {
             if (_mainWindow?.IsVisible == true)
