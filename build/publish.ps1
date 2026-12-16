@@ -28,7 +28,7 @@ if (-not $dotnet) { $dotnet = Join-Path $env:ProgramFiles 'dotnet\dotnet.exe' }
 if (-not (Test-Path $dotnet)) { throw 'The .NET SDK was not found. Install it from https://dot.net.' }
 
 function Invoke-Dotnet {
-    & $dotnet @args
+    & $dotnet @args | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "dotnet $($args[0]) failed (exit code $LASTEXITCODE)." }
 }
 
