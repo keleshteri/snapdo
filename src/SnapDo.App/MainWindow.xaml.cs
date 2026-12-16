@@ -29,6 +29,7 @@ public partial class MainWindow : Window
         _sync = sync;
         _showSettings = showSettings;
         InitializeComponent();
+        Title = $"SnapDo {AppInfo.Version}";
 
         SyncStatusText.Text = _sync.Status;
         _sync.StatusChanged += (_, _) => SyncStatusText.Text = _sync.Status;
