@@ -2,7 +2,7 @@
 
 Highlight text anywhere on Windows, press a hotkey, and it's on your to-do list.
 
-> **Status: v2.** Global hotkey, selected-text capture, quick-add popup, and each task remembers where it came from.
+> **Status: v3.** Hotkey capture, source tracking, and optional sync to Todoist.
 
 ## How to use
 
@@ -23,6 +23,22 @@ In the task list, **Open** opens the page in your browser, or switches back to t
 - Browsers: Chrome, Edge, Brave, Vivaldi, Opera and Firefox. The URL is read from the address bar with Windows UI Automation (read-only, 1 second limit).
 - **Incognito / InPrivate / private windows:** only the browser name is kept, never the page title or URL.
 - Exact links to a Slack message or Teams chat need those apps' APIs and are not part of v2.
+
+### Sync to Todoist (optional)
+
+1. Right-click the tray icon → **Settings…** (or the **Settings** button in the task list).
+2. Paste your API token from Todoist → Settings → Integrations → Developer, then click **Connect**.
+3. Pick the project for new tasks (default: Inbox).
+
+How it behaves:
+
+- Open tasks are copied to Todoist; the first line becomes the Todoist task, the rest of the text and where it came from go in the description.
+- Ticking a task done (or undone) in SnapDo finishes (or reopens) it in Todoist. Finishing or deleting it in Todoist marks it done in SnapDo.
+- Tasks already done before you connect are not copied.
+- Deleting a task in SnapDo only unlinks it; the Todoist copy is left alone.
+- Sync runs a few seconds after each change, every 5 minutes, and on **Sync now** in the tray menu.
+- The token is stored encrypted with Windows DPAPI for your account only (`%AppData%\SnapDo\todoist.token`) and is only sent to Todoist.
+- Connecting a different Todoist account resets the links so tasks are not mixed between accounts.
 
 ### How capture works
 
@@ -60,7 +76,7 @@ dotnet test
 | Path | What it is |
 |---|---|
 | `src/SnapDo.App` | WPF tray app: tray icon, hotkey (`Interop/`), text capture (`Capture/`), popup and list windows |
-| `src/SnapDo.Core` | Task model, SQLite storage and migrations, text cleanup, window-title and URL rules, capture safety, logging. No UI dependencies |
+| `src/SnapDo.Core` | Task model, SQLite storage and migrations, sync engine and Todoist client (`Sync/`), text cleanup, window-title and URL rules, capture safety, logging. No UI dependencies |
 | `tests/SnapDo.Tests` | xUnit tests for Core |
 
 ## Roadmap
@@ -68,4 +84,5 @@ dotnet test
 - **v0** — project setup, tray icon, SQLite store, task list window ✅
 - **v1** — global hotkey, capture selected text, quick-add popup ✅
 - **v2** — record the source app, window title and browser URL, with a link back ✅
-- **v3** — optional sync to Todoist / ClickUp (local DB stays the source of truth)
+- **v3** — optional sync to Todoist (local DB stays the source of truth) ✅
+- Later: ClickUp as a second sync provider (`ITaskSyncProvider`)

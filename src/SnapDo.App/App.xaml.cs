@@ -5,6 +5,7 @@ using H.NotifyIcon.Core;
 using SnapDo.App.Capture;
 using SnapDo.App.Interop;
 using SnapDo.Core;
+using SnapDo.Core.Sync;
 
 namespace SnapDo.App;
 
@@ -21,9 +22,12 @@ public partial class App : Application
     private GlobalHotkey? _hotkey;
     private MainWindow? _mainWindow;
     private QuickAddWindow? _quickAdd;
+    private SettingsWindow? _settings;
     private bool _capturing;
 
     public TaskStore Store { get; private set; } = null!;
+    public TokenStore Tokens { get; } = TokenStore.ForTodoist();
+    public SyncService Sync { get; private set; } = null!;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -46,6 +50,10 @@ public partial class App : Application
         _trayIcon.ForceCreate();
 
         RegisterHotkey();
+
+        Sync = new SyncService(Store, Tokens);
+        Sync.TasksChanged += (_, _) => RefreshMainWindowIfVisible();
+        Sync.Reconfigure();
         Log.Info("SnapDo started");
 
         ShowMainWindow();
@@ -53,6 +61,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        Sync?.Dispose();
         _hotkey?.Dispose();
         _trayIcon?.Dispose();
         _singleInstance?.Dispose();
@@ -154,18 +163,47 @@ public partial class App : Application
         _quickAdd = new QuickAddWindow(Store, text, note, source);
         _quickAdd.TaskAdded += (_, _) =>
         {
-            if (_mainWindow?.IsVisible == true)
-            {
-                _mainWindow.Refresh();
-            }
+            RefreshMainWindowIfVisible();
+            Sync.RequestSync();
         };
         _quickAdd.Closed += (_, _) => _quickAdd = null;
         _quickAdd.Show();
     }
 
+    private void RefreshMainWindowIfVisible()
+    {
+        if (_mainWindow?.IsVisible == true)
+        {
+            _mainWindow.Refresh();
+        }
+    }
+
+    public void ShowSettings()
+    {
+        if (_settings is null)
+        {
+            _settings = new SettingsWindow(Store, Tokens, Sync);
+            _settings.Closed += (_, _) => _settings = null;
+            _settings.Show();
+        }
+        _settings.Activate();
+    }
+
+    private void OnSettingsClicked(object sender, RoutedEventArgs e) => ShowSettings();
+
+    private async void OnSyncNowClicked(object sender, RoutedEventArgs e)
+    {
+        if (!Sync.IsConnected)
+        {
+            ShowSettings();
+            return;
+        }
+        await Sync.SyncNowAsync();
+    }
+
     private void ShowMainWindow()
     {
-        _mainWindow ??= new MainWindow(Store, HotkeyDescription);
+        _mainWindow ??= new MainWindow(Store, HotkeyDescription, Sync, ShowSettings);
         _mainWindow.Refresh();
         _mainWindow.Show();
         if (_mainWindow.WindowState == WindowState.Minimized)

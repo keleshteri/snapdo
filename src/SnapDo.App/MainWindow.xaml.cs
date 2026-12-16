@@ -14,16 +14,25 @@ public partial class MainWindow : Window
 {
     private readonly TaskStore _store;
     private readonly string _hotkey;
+    private readonly SyncService _sync;
+    private readonly Action _showSettings;
 
     /// <summary>When false, closing the window just hides it back to the tray.</summary>
     public bool AllowClose { get; set; }
 
-    public MainWindow(TaskStore store, string hotkey)
+    public MainWindow(TaskStore store, string hotkey, SyncService sync, Action showSettings)
     {
         _store = store;
         _hotkey = hotkey;
+        _sync = sync;
+        _showSettings = showSettings;
         InitializeComponent();
+
+        SyncStatusText.Text = _sync.Status;
+        _sync.StatusChanged += (_, _) => SyncStatusText.Text = _sync.Status;
     }
+
+    private void OnSettingsClicked(object sender, RoutedEventArgs e) => _showSettings();
 
     public void Refresh()
     {
@@ -43,6 +52,7 @@ public partial class MainWindow : Window
         _store.Add(NewTaskText.Text);
         NewTaskText.Clear();
         Refresh();
+        _sync.RequestSync();
     }
 
     private void OnTaskToggled(object sender, RoutedEventArgs e)
@@ -51,6 +61,7 @@ public partial class MainWindow : Window
         {
             _store.SetDone(id, box.IsChecked == true);
             Refresh();
+            _sync.RequestSync();
         }
     }
 

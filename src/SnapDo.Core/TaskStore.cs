@@ -9,7 +9,7 @@ namespace SnapDo.Core;
 /// </summary>
 public sealed class TaskStore
 {
-    public const int SchemaVersion = 2;
+    public const int SchemaVersion = 3;
 
     private readonly string _connectionString;
 
@@ -63,6 +63,23 @@ public sealed class TaskStore
                 """, tx);
             tx.Commit();
         }
+
+        if (version < 3)
+        {
+            // v3: sync to an online service, plus key/value settings.
+            using var tx = conn.BeginTransaction();
+            Execute(conn, """
+                ALTER TABLE tasks ADD COLUMN remote_id   TEXT    NULL;
+                ALTER TABLE tasks ADD COLUMN remote_done INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE tasks ADD COLUMN sync_error  TEXT    NULL;
+                CREATE TABLE IF NOT EXISTS settings (
+                    key   TEXT PRIMARY KEY,
+                    value TEXT NULL
+                );
+                PRAGMA user_version = 3;
+                """, tx);
+            tx.Commit();
+        }
     }
 
     public int GetSchemaVersion()
@@ -105,7 +122,8 @@ public sealed class TaskStore
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT id, text, created_at, is_done, completed_at,
-                   source_app, source_process, source_exe, source_title, source_url
+                   source_app, source_process, source_exe, source_title, source_url,
+                   remote_id, remote_done, sync_error
             FROM tasks
             ORDER BY is_done ASC, created_at DESC;
             """;
@@ -124,9 +142,70 @@ public sealed class TaskStore
                 DateTimeOffset.Parse(reader.GetString(2), CultureInfo.InvariantCulture),
                 reader.GetInt64(3) != 0,
                 reader.IsDBNull(4) ? null : DateTimeOffset.Parse(reader.GetString(4), CultureInfo.InvariantCulture),
-                source.IsEmpty ? null : source));
+                source.IsEmpty ? null : source,
+                NullableString(reader, 10),
+                reader.GetInt64(11) != 0,
+                NullableString(reader, 12)));
         }
         return items;
+    }
+
+    // ---- Sync bookkeeping -------------------------------------------------
+
+    /// <summary>Links a task to its copy in the online service and records that copy's done state.</summary>
+    public void SetRemote(long id, string? remoteId, bool remoteDone)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE tasks SET remote_id = $rid, remote_done = $rdone, sync_error = NULL WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$rid", (object?)remoteId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$rdone", remoteDone ? 1 : 0);
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.ExecuteNonQuery();
+    }
+
+    public void SetSyncError(long id, string? error)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE tasks SET sync_error = $err WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$err", (object?)error ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>Forgets every link to the online service (tasks stay there). Used when disconnecting.</summary>
+    public void UnlinkAll()
+    {
+        using var conn = Open();
+        Execute(conn, "UPDATE tasks SET remote_id = NULL, remote_done = 0, sync_error = NULL;");
+    }
+
+    // ---- Settings ---------------------------------------------------------
+
+    public string? GetSetting(string key)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT value FROM settings WHERE key = $key;";
+        cmd.Parameters.AddWithValue("$key", key);
+        return cmd.ExecuteScalar() as string;
+    }
+
+    /// <summary>Stores a setting; null removes it.</summary>
+    public void SetSetting(string key, string? value)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = value is null
+            ? "DELETE FROM settings WHERE key = $key;"
+            : "INSERT INTO settings (key, value) VALUES ($key, $value) ON CONFLICT(key) DO UPDATE SET value = excluded.value;";
+        cmd.Parameters.AddWithValue("$key", key);
+        if (value is not null)
+        {
+            cmd.Parameters.AddWithValue("$value", value);
+        }
+        cmd.ExecuteNonQuery();
     }
 
     private static string? NullableString(SqliteDataReader reader, int ordinal) =>
