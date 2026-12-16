@@ -75,3 +75,41 @@ public sealed class TaskStoreTests : IDisposable
         Assert.Throws<ArgumentException>(() => _store.Add("   "));
     }
 }
+
+public sealed class TaskStoreSourceTests : IDisposable
+{
+    private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"snapdo-source-{Guid.NewGuid():N}.db");
+    private readonly TaskStore _store;
+
+    public TaskStoreSourceTests()
+    {
+        _store = new TaskStore(_dbPath);
+        _store.Initialize();
+    }
+
+    public void Dispose()
+    {
+        if (File.Exists(_dbPath))
+        {
+            File.Delete(_dbPath);
+        }
+    }
+
+    [Fact]
+    public void Add_WithSource_RoundTrips()
+    {
+        var source = new TaskSource("Google Chrome", "chrome", @"C:\chrome.exe",
+            "Pull request #1 - Google Chrome", "https://github.com/keleshteri/snapdo/pull/1");
+
+        _store.Add("Review PR", source);
+
+        Assert.Equal(source, Assert.Single(_store.GetAll()).Source);
+    }
+
+    [Fact]
+    public void Add_WithEmptySource_StoresNoSource()
+    {
+        _store.Add("Typed task", new TaskSource(null, null, null, null, null));
+        Assert.Null(Assert.Single(_store.GetAll()).Source);
+    }
+}

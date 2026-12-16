@@ -2,7 +2,7 @@
 
 Highlight text anywhere on Windows, press a hotkey, and it's on your to-do list.
 
-> **Status: v1.** Global hotkey, selected-text capture, quick-add popup, SQLite storage and a task list.
+> **Status: v2.** Global hotkey, selected-text capture, quick-add popup, and each task remembers where it came from.
 
 ## How to use
 
@@ -13,6 +13,16 @@ Highlight text anywhere on Windows, press a hotkey, and it's on your to-do list.
 
 Nothing selected? The popup opens empty so you can type a task.
 Open the task list by double-clicking the blue **S** tray icon. Tick tasks off, or select one and press **Delete**.
+
+### Where tasks come from
+
+Each task remembers the app it was captured in, the window title and, for browsers, the page URL.
+The popup shows it as a label (for example *from Slack · #design (Acme)*). Click **✕** to save the task without it.
+In the task list, **Open** opens the page in your browser, or switches back to the app.
+
+- Browsers: Chrome, Edge, Brave, Vivaldi, Opera and Firefox. The URL is read from the address bar with Windows UI Automation (read-only, 1 second limit).
+- **Incognito / InPrivate / private windows:** only the browser name is kept, never the page title or URL.
+- Exact links to a Slack message or Teams chat need those apps' APIs and are not part of v2.
 
 ### How capture works
 
@@ -50,12 +60,12 @@ dotnet test
 | Path | What it is |
 |---|---|
 | `src/SnapDo.App` | WPF tray app: tray icon, hotkey (`Interop/`), text capture (`Capture/`), popup and list windows |
-| `src/SnapDo.Core` | Task model, SQLite storage, text cleanup, capture safety rules, logging. No UI dependencies |
+| `src/SnapDo.Core` | Task model, SQLite storage and migrations, text cleanup, window-title and URL rules, capture safety, logging. No UI dependencies |
 | `tests/SnapDo.Tests` | xUnit tests for Core |
 
 ## Roadmap
 
 - **v0** — project setup, tray icon, SQLite store, task list window ✅
 - **v1** — global hotkey, capture selected text, quick-add popup ✅
-- **v2** — record the source app, window title and browser URL, with a link back
+- **v2** — record the source app, window title and browser URL, with a link back ✅
 - **v3** — optional sync to Todoist / ClickUp (local DB stays the source of truth)

@@ -17,6 +17,20 @@
                      FontSize="14" Padding="6,4" MinHeight="34" MaxHeight="220"
                      AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                      PreviewKeyDown="OnTaskTextPreviewKeyDown" />
+
+            <Border x:Name="SourcePanel" Visibility="Collapsed" Margin="0,8,0,0" Padding="8,3,4,3"
+                    HorizontalAlignment="Left" CornerRadius="10" Background="#EEF2FF">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="SourceText" Foreground="#3730A3" FontSize="11"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="440" />
+                    <Button x:Name="RemoveSourceButton" Content="✕" FontSize="10" Margin="6,0,0,0" Padding="4,0"
+                            Background="Transparent" BorderThickness="0" Foreground="#3730A3" Cursor="Hand"
+                            Focusable="False" ToolTip="Don't save where this came from"
+                            AutomationProperties.Name="Remove source"
+                            Click="OnRemoveSourceClicked" />
+                </StackPanel>
+            </Border>
+
             <TextBlock x:Name="NoteText" Foreground="#9A6700" FontSize="11" Margin="0,6,0,0"
                        TextWrapping="Wrap" Visibility="Collapsed" />
             <TextBlock Foreground="Gray" FontSize="11" Margin="0,6,0,0"

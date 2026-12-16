@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace SnapDo.App.Interop;
 
-internal static class NativeMethods
+internal static partial class NativeMethods
 {
     public const int WM_HOTKEY = 0x0312;
 

@@ -1,7 +1,7 @@
 <Window x:Class="SnapDo.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="SnapDo" Height="420" Width="520"
+        Title="SnapDo" Height="480" Width="580"
         WindowStartupLocation="CenterScreen">
     <DockPanel Margin="16">
         <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
@@ -16,13 +16,29 @@
         </DockPanel>
 
         <ListBox x:Name="TaskList" HorizontalContentAlignment="Stretch" KeyDown="OnTaskListKeyDown"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  ToolTip="Select a task and press Delete to remove it">
             <ListBox.ItemTemplate>
                 <DataTemplate>
-                    <CheckBox IsChecked="{Binding IsDone, Mode=OneWay}"
-                              Content="{Binding Text}"
-                              Tag="{Binding Id}"
-                              Click="OnTaskToggled" />
+                    <DockPanel Margin="0,3">
+                        <Button DockPanel.Dock="Right" Content="Open" Padding="10,1" Margin="8,0,0,0"
+                                VerticalAlignment="Center"
+                                Tag="{Binding}" ToolTip="{Binding OpenToolTip}"
+                                Visibility="{Binding OpenVisibility}"
+                                Click="OnOpenSourceClicked" />
+                        <CheckBox IsChecked="{Binding IsDone, Mode=OneWay}"
+                                  Tag="{Binding Id}"
+                                  VerticalContentAlignment="Top"
+                                  Click="OnTaskToggled">
+                            <StackPanel>
+                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap"
+                                           MaxHeight="60" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding SourceLabel}" Foreground="Gray" FontSize="11"
+                                           Margin="0,1,0,0" TextTrimming="CharacterEllipsis"
+                                           Visibility="{Binding SourceVisibility}" />
+                            </StackPanel>
+                        </CheckBox>
+                    </DockPanel>
                 </DataTemplate>
             </ListBox.ItemTemplate>
         </ListBox>

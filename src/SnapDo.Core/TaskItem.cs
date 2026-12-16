@@ -6,4 +6,5 @@ public sealed record TaskItem(
     string Text,
     DateTimeOffset CreatedAt,
     bool IsDone,
-    DateTimeOffset? CompletedAt);
+    DateTimeOffset? CompletedAt,
+    TaskSource? Source = null);

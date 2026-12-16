@@ -9,7 +9,7 @@ namespace SnapDo.Core;
 /// </summary>
 public sealed class TaskStore
 {
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2;
 
     private readonly string _connectionString;
 
@@ -48,6 +48,21 @@ public sealed class TaskStore
                 PRAGMA user_version = 1;
                 """);
         }
+
+        if (version < 2)
+        {
+            // v2: where the task was captured. Existing tasks keep NULL (no source).
+            using var tx = conn.BeginTransaction();
+            Execute(conn, """
+                ALTER TABLE tasks ADD COLUMN source_app     TEXT NULL;
+                ALTER TABLE tasks ADD COLUMN source_process TEXT NULL;
+                ALTER TABLE tasks ADD COLUMN source_exe     TEXT NULL;
+                ALTER TABLE tasks ADD COLUMN source_title   TEXT NULL;
+                ALTER TABLE tasks ADD COLUMN source_url     TEXT NULL;
+                PRAGMA user_version = 2;
+                """, tx);
+            tx.Commit();
+        }
     }
 
     public int GetSchemaVersion()
@@ -56,22 +71,32 @@ public sealed class TaskStore
         return Convert.ToInt32(Scalar(conn, "PRAGMA user_version;"), CultureInfo.InvariantCulture);
     }
 
-    public TaskItem Add(string text)
+    public TaskItem Add(string text, TaskSource? source = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var created = DateTimeOffset.UtcNow;
+        if (source is { IsEmpty: true })
+        {
+            source = null;
+        }
 
         using var conn = Open();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO tasks (text, created_at) VALUES ($text, $created);
+            INSERT INTO tasks (text, created_at, source_app, source_process, source_exe, source_title, source_url)
+            VALUES ($text, $created, $app, $process, $exe, $title, $url);
             SELECT last_insert_rowid();
             """;
         cmd.Parameters.AddWithValue("$text", text.Trim());
         cmd.Parameters.AddWithValue("$created", created.ToString("O"));
+        cmd.Parameters.AddWithValue("$app", (object?)source?.AppName ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$process", (object?)source?.ProcessName ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$exe", (object?)source?.ExePath ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$title", (object?)source?.WindowTitle ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$url", (object?)source?.Url ?? DBNull.Value);
         var id = (long)cmd.ExecuteScalar()!;
 
-        return new TaskItem(id, text.Trim(), created, false, null);
+        return new TaskItem(id, text.Trim(), created, false, null, source);
     }
 
     public IReadOnlyList<TaskItem> GetAll()
@@ -79,7 +104,8 @@ public sealed class TaskStore
         using var conn = Open();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT id, text, created_at, is_done, completed_at
+            SELECT id, text, created_at, is_done, completed_at,
+                   source_app, source_process, source_exe, source_title, source_url
             FROM tasks
             ORDER BY is_done ASC, created_at DESC;
             """;
@@ -88,15 +114,23 @@ public sealed class TaskStore
         using var reader = cmd.ExecuteReader();
         while (reader.Read())
         {
+            var source = new TaskSource(
+                NullableString(reader, 5), NullableString(reader, 6), NullableString(reader, 7),
+                NullableString(reader, 8), NullableString(reader, 9));
+
             items.Add(new TaskItem(
                 reader.GetInt64(0),
                 reader.GetString(1),
                 DateTimeOffset.Parse(reader.GetString(2), CultureInfo.InvariantCulture),
                 reader.GetInt64(3) != 0,
-                reader.IsDBNull(4) ? null : DateTimeOffset.Parse(reader.GetString(4), CultureInfo.InvariantCulture)));
+                reader.IsDBNull(4) ? null : DateTimeOffset.Parse(reader.GetString(4), CultureInfo.InvariantCulture),
+                source.IsEmpty ? null : source));
         }
         return items;
     }
+
+    private static string? NullableString(SqliteDataReader reader, int ordinal) =>
+        reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
 
     public void SetDone(long id, bool isDone)
     {
@@ -133,9 +167,10 @@ public sealed class TaskStore
         return cmd.ExecuteScalar();
     }
 
-    private static void Execute(SqliteConnection conn, string sql)
+    private static void Execute(SqliteConnection conn, string sql, SqliteTransaction? tx = null)
     {
         using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = sql;
         cmd.ExecuteNonQuery();
     }
