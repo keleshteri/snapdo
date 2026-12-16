@@ -109,6 +109,16 @@ public sealed class TaskStore
         cmd.ExecuteNonQuery();
     }
 
+    /// <returns>True if a task was deleted.</returns>
+    public bool Delete(long id)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM tasks WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$id", id);
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
     private SqliteConnection Open()
     {
         var conn = new SqliteConnection(_connectionString);

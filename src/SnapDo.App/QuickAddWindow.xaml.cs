@@ -1,0 +1,85 @@
+using System.Windows;
+using System.Windows.Input;
+using SnapDo.Core;
+
+namespace SnapDo.App;
+
+/// <summary>
+/// Small always-on-top popup that opens on the hotkey, pre-filled with the captured text.
+/// Enter saves, Esc or clicking elsewhere cancels.
+/// </summary>
+public partial class QuickAddWindow : Window
+{
+    private readonly TaskStore _store;
+    private bool _closing;
+
+    /// <summary>Raised after a task has been saved.</summary>
+    public event EventHandler<TaskItem>? TaskAdded;
+
+    public QuickAddWindow(TaskStore store, string? capturedText, string? note)
+    {
+        _store = store;
+        InitializeComponent();
+
+        TaskTextBox.Text = TaskText.Normalize(capturedText);
+        if (!string.IsNullOrEmpty(note))
+        {
+            NoteText.Text = note;
+            NoteText.Visibility = Visibility.Visible;
+        }
+
+        Loaded += (_, _) =>
+        {
+            Activate();
+            TaskTextBox.Focus();
+            TaskTextBox.SelectAll();
+        };
+        Deactivated += (_, _) => CloseOnce();
+    }
+
+    private void OnTaskTextPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            CloseOnce();
+        }
+        else if (e.Key == Key.Enter && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+        {
+            e.Handled = true;
+            Save();
+        }
+    }
+
+    private void Save()
+    {
+        var text = TaskText.Normalize(TaskTextBox.Text);
+        if (text.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var item = _store.Add(text);
+            TaskAdded?.Invoke(this, item);
+            CloseOnce();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Saving task failed", ex);
+            NoteText.Text = "Couldn't save the task. See snapdo.log in %AppData%\\SnapDo.";
+            NoteText.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void CloseOnce()
+    {
+        if (_closing)
+        {
+            return;
+        }
+        _closing = true;
+        Close();
+    }
+}

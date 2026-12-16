@@ -1,0 +1,26 @@
+<Window x:Class="SnapDo.App.QuickAddWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SnapDo – New task"
+        Width="540" SizeToContent="Height"
+        WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
+        Topmost="True" ShowInTaskbar="False" ShowActivated="True"
+        WindowStartupLocation="CenterScreen">
+    <Border Margin="16" Padding="14" CornerRadius="10"
+            Background="White" BorderBrush="#D0D7DE" BorderThickness="1">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="18" ShadowDepth="2" Opacity="0.28" />
+        </Border.Effect>
+        <StackPanel>
+            <TextBlock Text="New task" FontSize="13" FontWeight="SemiBold" Foreground="#1F2328" Margin="0,0,0,8" />
+            <TextBox x:Name="TaskTextBox"
+                     FontSize="14" Padding="6,4" MinHeight="34" MaxHeight="220"
+                     AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                     PreviewKeyDown="OnTaskTextPreviewKeyDown" />
+            <TextBlock x:Name="NoteText" Foreground="#9A6700" FontSize="11" Margin="0,6,0,0"
+                       TextWrapping="Wrap" Visibility="Collapsed" />
+            <TextBlock Foreground="Gray" FontSize="11" Margin="0,6,0,0"
+                       Text="Enter to save  ·  Shift+Enter for a new line  ·  Esc to cancel" />
+        </StackPanel>
+    </Border>
+</Window>
