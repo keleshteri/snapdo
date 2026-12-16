@@ -5,8 +5,12 @@
         WindowStartupLocation="CenterScreen">
     <DockPanel Margin="16">
         <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-            <TextBlock Text="SnapDo" FontSize="22" FontWeight="SemiBold" />
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Settings" Padding="10,2" VerticalAlignment="Center" Click="OnSettingsClicked" />
+                <TextBlock Text="SnapDo" FontSize="22" FontWeight="SemiBold" />
+            </DockPanel>
             <TextBlock x:Name="StatusText" Foreground="Gray" TextWrapping="Wrap" Margin="0,4,0,0" />
+            <TextBlock x:Name="SyncStatusText" Foreground="Gray" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0" />
         </StackPanel>
 
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
@@ -33,6 +37,8 @@
                             <StackPanel>
                                 <TextBlock Text="{Binding Text}" TextWrapping="Wrap"
                                            MaxHeight="60" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding SyncWarning}" Foreground="#CF222E" FontSize="11"
+                                           ToolTip="{Binding SyncError}" Visibility="{Binding SyncWarningVisibility}" />
                                 <TextBlock Text="{Binding SourceLabel}" Foreground="Gray" FontSize="11"
                                            Margin="0,1,0,0" TextTrimming="CharacterEllipsis"
                                            Visibility="{Binding SourceVisibility}" />

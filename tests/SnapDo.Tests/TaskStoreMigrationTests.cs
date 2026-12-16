@@ -41,7 +41,7 @@ public sealed class TaskStoreMigrationTests : IDisposable
         var store = new TaskStore(_dbPath);
         store.Initialize();
 
-        Assert.Equal(2, store.GetSchemaVersion());
+        Assert.Equal(TaskStore.SchemaVersion, store.GetSchemaVersion());
         var old = Assert.Single(store.GetAll());
         Assert.Equal("old task", old.Text);
         Assert.True(old.IsDone);
