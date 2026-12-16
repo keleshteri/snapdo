@@ -27,15 +27,18 @@ $dotnet = (Get-Command dotnet -ErrorAction SilentlyContinue).Source
 if (-not $dotnet) { $dotnet = Join-Path $env:ProgramFiles 'dotnet\dotnet.exe' }
 if (-not (Test-Path $dotnet)) { throw 'The .NET SDK was not found. Install it from https://dot.net.' }
 
-function Invoke-Dotnet {
-    & $dotnet @args | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw "dotnet $($args[0]) failed (exit code $LASTEXITCODE)." }
+# Arguments go in as plain strings: PowerShell 7 would split a bare -p:Name=value in two.
+function Invoke-Dotnet([string[]]$Arguments) {
+    & $dotnet $Arguments | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "dotnet $($Arguments[0]) failed (exit code $LASTEXITCODE)." }
 }
 
 if (-not $Version) {
     [xml]$props = Get-Content (Join-Path $root 'Directory.Build.props') -Raw
     $Version = ($props.Project.PropertyGroup | Where-Object { $_.VersionPrefix } | Select-Object -First 1).VersionPrefix
 }
+# -Runtime may arrive as one 'a,b' string (powershell -File) or as a list.
+$Runtime = @($Runtime -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $Version = $Version.TrimStart('v')
 if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
     throw "Version '$Version' is not like 1.2.3 or 1.2.3-beta.1."
@@ -46,7 +49,7 @@ New-Item -ItemType Directory -Force $artifacts | Out-Null
 
 if (-not $SkipTests) {
     Write-Host 'Running tests...' -ForegroundColor Cyan
-    Invoke-Dotnet test (Join-Path $root 'SnapDo.slnx') -c Release "-p:Version=$Version" --nologo
+    Invoke-Dotnet @('test', (Join-Path $root 'SnapDo.slnx'), '-c', 'Release', "-p:Version=$Version", '--nologo')
 }
 
 $results = foreach ($rid in $Runtime) {
@@ -54,9 +57,9 @@ $results = foreach ($rid in $Runtime) {
     $out = Join-Path $artifacts "publish\$rid"
     if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 
-    Invoke-Dotnet publish (Join-Path $root 'src\SnapDo.App\SnapDo.App.csproj') `
-        -c Release -r $rid -o $out --nologo `
-        -p:PublishSingleFile=true "-p:Version=$Version"
+    Invoke-Dotnet @('publish', (Join-Path $root 'src\SnapDo.App\SnapDo.App.csproj'),
+        '-c', 'Release', '-r', $rid, '-o', $out, '--nologo',
+        '-p:PublishSingleFile=true', "-p:Version=$Version")
 
     $exe = Join-Path $out 'SnapDo.exe'
     if (-not (Test-Path $exe)) { throw "Publish finished but $exe is missing." }
