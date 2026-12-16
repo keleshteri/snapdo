@@ -15,39 +15,84 @@ internal static class SelectionCapture
 {
     private static readonly ushort[] Modifiers = [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN];
 
-    /// <returns>The selected text, or null if nothing was selected / the app didn't copy.</returns>
-    public static async Task<string?> CaptureAsync()
+    /// <summary>Selected text (null if none) and the text that was on the clipboard before (null if none).</summary>
+    public sealed record Result(string? SelectedText, string? PreviousClipboardText);
+
+    public static async Task<Result> CaptureAsync(int foregroundProcessId = 0)
     {
         // 1. The user is still holding Ctrl+Alt from the hotkey; Ctrl+C would become Ctrl+Alt+C.
         await WaitForModifiersReleasedAsync(TimeSpan.FromMilliseconds(600));
 
         // 2. Save what's on the clipboard now.
         var saved = await SnapshotClipboardAsync();
+        var previousText = TextOf(saved);
+
+        // 3. Copy the selection and wait for the clipboard to change.
+        var before = GetClipboardSequenceNumber();
+        SendCtrlC();
+
+        var deadline = DateTime.UtcNow.AddMilliseconds(500);
+        while (GetClipboardSequenceNumber() == before && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(20);
+        }
+        if (GetClipboardSequenceNumber() == before)
+        {
+            // Nothing selected, or the app ignored Ctrl+C. The clipboard is untouched: no restore needed.
+            return new Result(null, previousText);
+        }
 
         try
         {
-            // 3. Copy the selection and wait for the clipboard to change.
-            var before = GetClipboardSequenceNumber();
-            SendCtrlC();
-
-            var deadline = DateTime.UtcNow.AddMilliseconds(500);
-            while (GetClipboardSequenceNumber() == before && DateTime.UtcNow < deadline)
-            {
-                await Task.Delay(20);
-            }
-            if (GetClipboardSequenceNumber() == before)
-            {
-                return null; // Nothing selected, or the app ignored Ctrl+C.
-            }
-
             // The source app may still be writing; give it a moment and read with retries.
             await Task.Delay(30);
-            return await RetryAsync(() => Clipboard.ContainsText() ? Clipboard.GetText() : null);
+            var selected = await RetryAsync(() => Clipboard.ContainsText() ? Clipboard.GetText() : null);
+            return new Result(selected, previousText);
         }
         finally
         {
             // 4. Put the user's clipboard back.
             await RestoreClipboardAsync(saved);
+        }
+    }
+
+    /// <summary>
+    /// Diagnostics only: if another program (a clipboard manager, a dictation tool…) wrote to the
+    /// clipboard during the capture, the text may not be the selection. Logs the program name, never the text.
+    /// Not enforced, because apps like the new Outlook or Teams copy from a helper process.
+    /// </summary>
+    private static void LogIfCopiedByAnotherProcess(int foregroundProcessId)
+    {
+        var owner = GetClipboardOwner();
+        if (foregroundProcessId == 0 || owner == IntPtr.Zero)
+        {
+            return;
+        }
+        GetWindowThreadProcessId(owner, out var ownerPid);
+        if (ownerPid != (uint)foregroundProcessId)
+        {
+            string name;
+            try { using var p = System.Diagnostics.Process.GetProcessById((int)ownerPid); name = p.ProcessName; }
+            catch (Exception) { name = "unknown"; }
+            Log.Info($"Clipboard was written by another process ({name}, pid {ownerPid}) during capture; the captured text may not be the selection.");
+        }
+    }
+
+    /// <summary>Reads the clipboard's text without changing anything (used where Ctrl+C isn't safe).</summary>
+    public static Task<string?> ReadClipboardTextAsync() =>
+        RetryAsync(() => Clipboard.ContainsText() ? Clipboard.GetText() : null);
+
+    private static string? TextOf(DataObject? data)
+    {
+        try
+        {
+            return data is not null && data.GetDataPresent(DataFormats.UnicodeText)
+                ? data.GetData(DataFormats.UnicodeText) as string
+                : null;
+        }
+        catch (Exception)
+        {
+            return null;
         }
     }
 

@@ -40,6 +40,9 @@ internal static partial class NativeMethods
     public static extern uint GetClipboardSequenceNumber();
 
     [DllImport("user32.dll")]
+    public static extern IntPtr GetClipboardOwner();
+
+    [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll")]
