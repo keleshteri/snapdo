@@ -1,12 +1,16 @@
 using System.Windows;
+using System.Windows.Threading;
 using H.NotifyIcon;
+using H.NotifyIcon.Core;
+using SnapDo.App.Capture;
+using SnapDo.App.Interop;
 using SnapDo.Core;
 
 namespace SnapDo.App;
 
 /// <summary>
-/// Tray-first app: there is no main window at startup, only a tray icon.
-/// Closing the window hides it; "Exit" in the tray menu quits.
+/// Tray-first app: no main window at startup beyond a first-run hint, only a tray icon.
+/// Ctrl+Alt+T captures the selected text in any app and opens the quick-add popup.
 /// </summary>
 public partial class App : Application
 {
@@ -14,13 +18,17 @@ public partial class App : Application
 
     private Mutex? _singleInstance;
     private TaskbarIcon? _trayIcon;
+    private GlobalHotkey? _hotkey;
     private MainWindow? _mainWindow;
+    private QuickAddWindow? _quickAdd;
+    private bool _capturing;
 
     public TaskStore Store { get; private set; } = null!;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        DispatcherUnhandledException += OnUnhandledException;
 
         _singleInstance = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out var isFirstInstance);
         if (!isFirstInstance)
@@ -37,20 +45,114 @@ public partial class App : Application
         _trayIcon.TrayMouseDoubleClick += (_, _) => ShowMainWindow();
         _trayIcon.ForceCreate();
 
-        // Show the window once on first launch so it's obvious the app started.
+        RegisterHotkey();
+        Log.Info("SnapDo started");
+
         ShowMainWindow();
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _hotkey?.Dispose();
         _trayIcon?.Dispose();
         _singleInstance?.Dispose();
         base.OnExit(e);
     }
 
+    private void RegisterHotkey()
+    {
+        try
+        {
+            _hotkey = new GlobalHotkey(
+                NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT, 'T', "Ctrl+Alt+T");
+            _hotkey.Pressed += OnHotkeyPressed;
+            _trayIcon!.ToolTipText = $"SnapDo – select text, press {_hotkey.DisplayName}";
+            if (_trayIcon.ContextMenu?.Items[0] is System.Windows.Controls.MenuItem quickAdd)
+            {
+                quickAdd.InputGestureText = _hotkey.DisplayName;
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            Log.Error("Hotkey registration failed", ex);
+            _trayIcon!.ShowNotification("SnapDo", ex.Message, NotificationIcon.Warning);
+        }
+    }
+
+    public string HotkeyDescription => _hotkey?.DisplayName ?? "(hotkey unavailable)";
+
+    private async void OnHotkeyPressed(object? sender, EventArgs e)
+    {
+        if (_capturing)
+        {
+            return;
+        }
+        if (_quickAdd is not null)
+        {
+            _quickAdd.Activate();
+            return;
+        }
+
+        _capturing = true;
+        string? text = null;
+        string? note = null;
+        try
+        {
+            var app = ForegroundApp.Current();
+            if (app.IsSnapDo)
+            {
+                // Pressed inside SnapDo itself: just open an empty popup.
+            }
+            else if (!CaptureSafety.IsSafeToCopy(app.ProcessName))
+            {
+                note = $"Text capture is skipped in terminals ({app.ProcessName}) so Ctrl+C can't stop a running program. " +
+                       "Copy the text yourself and paste it here.";
+            }
+            else
+            {
+                text = await SelectionCapture.CaptureAsync();
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    note = "No selected text found. Type your task.";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Capture failed", ex);
+            note = "Couldn't read the selected text. Type your task.";
+        }
+        finally
+        {
+            _capturing = false;
+        }
+
+        ShowQuickAdd(text, note);
+    }
+
+    private void ShowQuickAdd(string? text, string? note)
+    {
+        if (_quickAdd is not null)
+        {
+            _quickAdd.Activate();
+            return;
+        }
+
+        _quickAdd = new QuickAddWindow(Store, text, note);
+        _quickAdd.TaskAdded += (_, _) =>
+        {
+            if (_mainWindow?.IsVisible == true)
+            {
+                _mainWindow.Refresh();
+            }
+        };
+        _quickAdd.Closed += (_, _) => _quickAdd = null;
+        _quickAdd.Show();
+    }
+
     private void ShowMainWindow()
     {
-        _mainWindow ??= new MainWindow(Store);
+        _mainWindow ??= new MainWindow(Store, HotkeyDescription);
         _mainWindow.Refresh();
         _mainWindow.Show();
         if (_mainWindow.WindowState == WindowState.Minimized)
@@ -59,6 +161,8 @@ public partial class App : Application
         }
         _mainWindow.Activate();
     }
+
+    private void OnQuickAddClicked(object sender, RoutedEventArgs e) => ShowQuickAdd(null, null);
 
     private void OnOpenClicked(object sender, RoutedEventArgs e) => ShowMainWindow();
 
@@ -70,5 +174,11 @@ public partial class App : Application
             _mainWindow.Close();
         }
         Shutdown();
+    }
+
+    private void OnUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        Log.Error("Unhandled exception", e.Exception);
+        e.Handled = true;
     }
 }

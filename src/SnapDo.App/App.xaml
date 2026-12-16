@@ -6,13 +6,13 @@
     <Application.Resources>
         <tb:TaskbarIcon x:Key="TrayIcon"
                         ToolTipText="SnapDo"
-                        NoLeftClickDelay="True"
-                        LeftClickCommand="{x:Null}">
+                        NoLeftClickDelay="True">
             <tb:TaskbarIcon.IconSource>
                 <tb:GeneratedIconSource Text="S" Foreground="White" Background="#2563EB" FontSize="48" />
             </tb:TaskbarIcon.IconSource>
             <tb:TaskbarIcon.ContextMenu>
                 <ContextMenu>
+                    <MenuItem x:Name="QuickAddMenuItem" Header="Quick add…" Click="OnQuickAddClicked" />
                     <MenuItem Header="Open SnapDo" Click="OnOpenClicked" FontWeight="Bold" />
                     <Separator />
                     <MenuItem Header="Exit" Click="OnExitClicked" />

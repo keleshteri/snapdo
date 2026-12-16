@@ -6,19 +6,21 @@ using SnapDo.Core;
 namespace SnapDo.App;
 
 /// <summary>
-/// v0 task window: proves the full stack works end to end (WPF -> Core -> SQLite).
-/// The hotkey, text capture and quick-add popup arrive in v1.
+/// Task list window: add tasks manually and tick them off.
+/// Captured tasks arrive through the hotkey and QuickAddWindow.
 /// </summary>
 public partial class MainWindow : Window
 {
     private readonly TaskStore _store;
+    private readonly string _hotkey;
 
     /// <summary>When false, closing the window just hides it back to the tray.</summary>
     public bool AllowClose { get; set; }
 
-    public MainWindow(TaskStore store)
+    public MainWindow(TaskStore store, string hotkey)
     {
         _store = store;
+        _hotkey = hotkey;
         InitializeComponent();
     }
 
@@ -27,7 +29,8 @@ public partial class MainWindow : Window
         var tasks = _store.GetAll();
         TaskList.ItemsSource = tasks;
         var open = tasks.Count(t => !t.IsDone);
-        StatusText.Text = $"v0 · {open} open / {tasks.Count} total · {AppPaths.DatabasePath}";
+        StatusText.Text = $"Select text anywhere and press {_hotkey} to capture it.  ·  {open} open / {tasks.Count} total";
+        ToolTip = AppPaths.DatabasePath;
     }
 
     private void OnAddClicked(object sender, RoutedEventArgs e)
@@ -47,6 +50,16 @@ public partial class MainWindow : Window
         {
             _store.SetDone(id, box.IsChecked == true);
             Refresh();
+        }
+    }
+
+    private void OnTaskListKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Delete && TaskList.SelectedItem is TaskItem item)
+        {
+            _store.Delete(item.Id);
+            Refresh();
+            e.Handled = true;
         }
     }
 

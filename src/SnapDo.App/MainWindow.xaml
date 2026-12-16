@@ -15,7 +15,8 @@
             <TextBox x:Name="NewTaskText" VerticalContentAlignment="Center" Height="28" />
         </DockPanel>
 
-        <ListBox x:Name="TaskList" HorizontalContentAlignment="Stretch">
+        <ListBox x:Name="TaskList" HorizontalContentAlignment="Stretch" KeyDown="OnTaskListKeyDown"
+                 ToolTip="Select a task and press Delete to remove it">
             <ListBox.ItemTemplate>
                 <DataTemplate>
                     <CheckBox IsChecked="{Binding IsDone, Mode=OneWay}"

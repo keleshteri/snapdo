@@ -57,6 +57,19 @@ public sealed class TaskStoreTests : IDisposable
     }
 
     [Fact]
+    public void Delete_RemovesOnlyThatTask()
+    {
+        var keep = _store.Add("keep");
+        var drop = _store.Add("drop");
+
+        Assert.True(_store.Delete(drop.Id));
+        Assert.False(_store.Delete(drop.Id));
+
+        var item = Assert.Single(_store.GetAll());
+        Assert.Equal(keep.Id, item.Id);
+    }
+
+    [Fact]
     public void Add_RejectsEmptyText()
     {
         Assert.Throws<ArgumentException>(() => _store.Add("   "));
