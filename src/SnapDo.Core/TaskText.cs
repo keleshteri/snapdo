@@ -31,6 +31,15 @@ public static partial class TaskText
         return s.Replace("\n", Environment.NewLine);
     }
 
+    /// <summary>First line of the text, cut to <paramref name="maxLength"/> characters, for notifications.</summary>
+    public static string Preview(string? text, int maxLength = 60)
+    {
+        var s = Normalize(text);
+        var newline = s.IndexOfAny(['\r', '\n']);
+        var first = newline < 0 ? s : s[..newline];
+        return first.Length <= maxLength ? first : first[..(maxLength - 1)].TrimEnd() + "…";
+    }
+
     [GeneratedRegex(@"[ \t]+\n")]
     private static partial Regex TrailingSpaces();
 

@@ -2,7 +2,7 @@
 
 Highlight text anywhere on Windows, press a hotkey, and it's on your to-do list.
 
-> **Status: v3.** Hotkey capture, source tracking, and optional sync to Todoist.
+> **Status: v4.** Hotkey capture, instant save, clipboard fallback, source tracking, and optional sync to Todoist.
 
 ## How to use
 
@@ -11,7 +11,12 @@ Highlight text anywhere on Windows, press a hotkey, and it's on your to-do list.
 3. A small popup opens with the text filled in. Edit it if you like, then press **Enter** to save
    (**Shift+Enter** adds a new line, **Esc** cancels).
 
-Nothing selected? The popup opens empty so you can type a task.
+### Even faster
+
+- **Ctrl+Alt+Shift+T** saves the selection immediately, with no popup. A notification confirms it (*Saved to SnapDo ✓*).
+- **Nothing selected?** If you copied text in the last 30 seconds (Ctrl+C, or "Copy" in a menu), SnapDo uses that. This also works in terminals: copy the text, then press the hotkey.
+- If there is nothing to use, the popup opens empty so you can type a task.
+
 Open the task list by double-clicking the blue **S** tray icon. Tick tasks off, or select one and press **Delete**.
 
 ### Where tasks come from
@@ -85,4 +90,5 @@ dotnet test
 - **v1** — global hotkey, capture selected text, quick-add popup ✅
 - **v2** — record the source app, window title and browser URL, with a link back ✅
 - **v3** — optional sync to Todoist (local DB stays the source of truth) ✅
+- **v4** — instant-save hotkey (Ctrl+Alt+Shift+T) and recent-clipboard fallback ✅
 - Later: ClickUp as a second sync provider (`ITaskSyncProvider`)
