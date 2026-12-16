@@ -36,6 +36,9 @@
                 <TextBlock Text="Add new tasks to:" VerticalAlignment="Center" Margin="0,0,8,0" />
                 <ComboBox x:Name="ProjectBox" DisplayMemberPath="Name" SelectionChanged="OnProjectChanged" />
             </DockPanel>
+            <CheckBox x:Name="SourceLabelsBox" Margin="0,12,0,0" Click="OnSourceLabelsClicked"
+                      Content="Label tasks with where they came from (e.g. @slack, @clickup)"
+                      ToolTip="Applies to tasks sent to Todoist from now on. Filter in Todoist with @slack." />
             <DockPanel Margin="0,12,0,0">
                 <Button DockPanel.Dock="Right" Content="Sync now" Width="90" Click="OnSyncNowClicked" />
                 <TextBlock x:Name="SyncStatusText" VerticalAlignment="Center" Foreground="Gray" TextWrapping="Wrap" />

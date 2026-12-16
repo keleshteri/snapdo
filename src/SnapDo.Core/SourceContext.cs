@@ -73,6 +73,16 @@ public static partial class SourceContext
     {
         var app = FirstNonEmpty(source.AppName, source.ProcessName) ?? "Unknown app";
         var context = CleanTitle(source.ProcessName, source.WindowTitle, app);
+        if (GetBrowserKind(source.ProcessName) != BrowserKind.None
+            && SourceTag.For(source) is { Key: not SourceTag.BrowserKey } webApp)
+        {
+            // A web app in a browser reads like the desktop app: "ClickUp · Fix login bug".
+            app = webApp.DisplayName;
+            if (string.Equals(context, app, StringComparison.OrdinalIgnoreCase))
+            {
+                context = string.Empty;
+            }
+        }
         var label = string.IsNullOrEmpty(context) ? app : $"{app} · {context}";
         return label.Length <= MaxLabelLength ? label : label[..(MaxLabelLength - 1)].TrimEnd() + "…";
     }
@@ -90,19 +100,7 @@ public static partial class SourceContext
         switch (process)
         {
             case "slack":
-                var slack = SlackTitle().Match(title);
-                if (slack.Success)
-                {
-                    var name = slack.Groups["name"].Value.Trim();
-                    var kind = slack.Groups["kind"].Value;
-                    if (kind.Contains("channel", StringComparison.OrdinalIgnoreCase) && !name.StartsWith('#'))
-                    {
-                        name = "#" + name;
-                    }
-                    return $"{name} ({slack.Groups["ws"].Value.Trim()})";
-                }
-                title = SlackSuffix().Replace(title, string.Empty);
-                title = SlackSimple().Replace(title, "${name} (${ws})");
+                title = CleanSlack(title, desktop: true);
                 break;
             case "msedge":
                 title = EdgeSuffix().Replace(title, string.Empty);
@@ -119,6 +117,9 @@ public static partial class SourceContext
             case "olk" or "outlook":
                 title = OutlookSuffix().Replace(title, string.Empty);
                 break;
+            case "clickup":
+                title = CleanClickUp(title);
+                break;
             default:
                 if (!string.IsNullOrEmpty(appName))
                 {
@@ -127,11 +128,47 @@ public static partial class SourceContext
                 break;
         }
 
+        if (GetBrowserKind(process) != BrowserKind.None)
+        {
+            // Web apps keep their own title format inside the browser's.
+            title = CleanClickUp(CleanSlack(title, desktop: false));
+        }
+
         title = title.Trim();
         return string.Equals(title, appName, StringComparison.OrdinalIgnoreCase)
                || string.Equals(title, process, StringComparison.OrdinalIgnoreCase)
             ? string.Empty
             : title;
+    }
+
+    /// <summary>"design (Channel) - Acme - Slack" becomes "#design (Acme)".</summary>
+    /// <param name="desktop">In the desktop app any " - Slack" title is Slack's; in a browser only the full pattern is trusted.</param>
+    private static string CleanSlack(string title, bool desktop)
+    {
+        var slack = SlackTitle().Match(title);
+        if (slack.Success)
+        {
+            var name = slack.Groups["name"].Value.Trim();
+            var kind = slack.Groups["kind"].Value;
+            if (kind.Contains("channel", StringComparison.OrdinalIgnoreCase) && !name.StartsWith('#'))
+            {
+                name = "#" + name;
+            }
+            return $"{name} ({slack.Groups["ws"].Value.Trim()})";
+        }
+        if (!desktop)
+        {
+            return title;
+        }
+        title = SlackSuffix().Replace(title, string.Empty);
+        return SlackSimple().Replace(title, "${name} (${ws})");
+    }
+
+    /// <summary>"Fix login bug | ClickUp" or "ClickUp | Sprint 3" become "Fix login bug" / "Sprint 3".</summary>
+    private static string CleanClickUp(string title)
+    {
+        var cleaned = ClickUpPrefix().Replace(ClickUpSuffix().Replace(title, string.Empty), string.Empty).Trim();
+        return cleaned.Length > 0 ? cleaned : title;
     }
 
     private static string Clean(string s) => s.Replace("​", string.Empty).Trim();
@@ -162,6 +199,12 @@ public static partial class SourceContext
 
     [GeneratedRegex(@" [—-] (?:Mozilla Firefox|Firefox)(?: Private Browsing)?$", RegexOptions.IgnoreCase)]
     private static partial Regex FirefoxSuffix();
+
+    [GeneratedRegex(@"\s+[|\-–—]\s+ClickUp$", RegexOptions.IgnoreCase)]
+    private static partial Regex ClickUpSuffix();
+
+    [GeneratedRegex(@"^ClickUp\s+[|\-–—]\s+", RegexOptions.IgnoreCase)]
+    private static partial Regex ClickUpPrefix();
 
     [GeneratedRegex(@" \| Microsoft Teams$", RegexOptions.IgnoreCase)]
     private static partial Regex TeamsSuffix();

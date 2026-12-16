@@ -43,6 +43,7 @@ public partial class SettingsWindow : Window
 
         var name = _store.GetSetting(SyncService.UserNameKey);
         AccountText.Text = string.IsNullOrEmpty(name) ? "Connected to Todoist ✓" : $"Connected as {name} ✓";
+        SourceLabelsBox.IsChecked = SyncService.SourceLabelsEnabled(_store);
         await LoadProjectsAsync();
     }
 
@@ -133,6 +134,13 @@ public partial class SettingsWindow : Window
         }
         _store.SetSetting(SyncService.ProjectIdKey, project.IsInbox ? null : project.Id);
         _store.SetSetting(SyncService.ProjectNameKey, project.IsInbox ? null : project.Name);
+        _sync.Reconfigure();
+    }
+
+    private void OnSourceLabelsClicked(object sender, RoutedEventArgs e)
+    {
+        // Stored as "0" when off; on is the default, so the key is removed.
+        _store.SetSetting(SyncService.SourceLabelsKey, SourceLabelsBox.IsChecked == true ? null : "0");
         _sync.Reconfigure();
     }
 
