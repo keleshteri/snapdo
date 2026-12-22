@@ -13,14 +13,21 @@ public partial class SettingsWindow : Window
     private readonly TaskStore _store;
     private readonly TokenStore _tokens;
     private readonly SyncService _sync;
+    private readonly UpdateService _updates;
+    private readonly Func<Task> _checkForUpdates;
     private bool _loadingProjects;
 
-    public SettingsWindow(TaskStore store, TokenStore tokens, SyncService sync)
+    public SettingsWindow(TaskStore store, TokenStore tokens, SyncService sync, UpdateService updates, Func<Task> checkForUpdates)
     {
         _store = store;
         _tokens = tokens;
         _sync = sync;
+        _updates = updates;
+        _checkForUpdates = checkForUpdates;
         InitializeComponent();
+
+        VersionText.Text = $"You have SnapDo {AppInfo.Version}.";
+        AutoUpdateBox.IsChecked = _updates.AutoCheckEnabled;
 
         _sync.StatusChanged += OnSyncStatusChanged;
         Closed += (_, _) => _sync.StatusChanged -= OnSyncStatusChanged;
@@ -28,6 +35,24 @@ public partial class SettingsWindow : Window
     }
 
     private void OnSyncStatusChanged(object? sender, EventArgs e) => SyncStatusText.Text = _sync.Status;
+
+    private void OnAutoUpdateClicked(object sender, RoutedEventArgs e) => _updates.AutoCheckEnabled = AutoUpdateBox.IsChecked == true;
+
+    private async void OnCheckUpdatesClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button button)
+        {
+            button.IsEnabled = false;
+            try
+            {
+                await _checkForUpdates();
+            }
+            finally
+            {
+                button.IsEnabled = true;
+            }
+        }
+    }
 
     private async Task ShowStateAsync()
     {

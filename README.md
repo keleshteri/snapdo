@@ -2,7 +2,7 @@
 
 Highlight text anywhere on Windows, press a hotkey, and it's on your to-do list.
 
-> **Status: v7.** Hotkey capture, instant save, clipboard fallback, source tracking with icons and filters, editing and deleting tasks, and optional sync to Todoist.
+> **Status: v8.** Hotkey capture, instant save, clipboard fallback, source tracking with icons and filters, editing and deleting tasks, optional sync to Todoist, and one-click updates.
 
 ## How to use
 
@@ -111,7 +111,7 @@ The version number lives in `Directory.Build.props` (`VersionPrefix`). It shows 
 
 The exe isn't code-signed yet, so Windows SmartScreen shows *"Windows protected your PC"* the first time: **More info**, then **Run anyway**.
 
-**Updating:** exit SnapDo from the tray, replace `SnapDo.exe`, start it again. Tasks, settings and the Todoist token are in `%AppData%\SnapDo` and are kept.
+**Updating:** from 0.7.0 on, SnapDo checks GitHub for a new release about 20 seconds after it starts and then once a day. When there is one, it shows a notification, an **Update…** banner in the task list and **Update to x.y.z…** in the tray menu. **Update now** downloads the zip for your PC, checks it against the published SHA-256, replaces `SnapDo.exe` and restarts. You can also choose **Later** or **Skip this version**. Turn off the daily check, or check by hand, in Settings → Updates. Only full releases are offered, not pre-releases. Keep `SnapDo.exe` in a folder you can write to (not Program Files), or update by hand: exit SnapDo from the tray, replace `SnapDo.exe`, start it again. Tasks, settings and the Todoist token are in `%AppData%\SnapDo` and are kept either way.
 
 ## Project layout
 
@@ -133,4 +133,5 @@ The exe isn't code-signed yet, so Windows SmartScreen shows *"Windows protected 
 - **v5** — source icons, filter by source, Todoist source labels, ClickUp-aware titles ✅
 - **v6** — app icon, version number, local build script and GitHub releases ✅
 - **v7** — edit and delete tasks, synced to Todoist ✅
+- **v8** — built-in updater: checks GitHub Releases, one-click update and restart ✅
 - Later: ClickUp as a second sync provider (`ITaskSyncProvider`)

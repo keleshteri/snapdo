@@ -16,6 +16,7 @@
                     <MenuItem Header="Open SnapDo" Click="OnOpenClicked" FontWeight="Bold" />
                     <MenuItem Header="Sync now" Click="OnSyncNowClicked" />
                     <MenuItem Header="Settings…" Click="OnSettingsClicked" />
+                    <MenuItem x:Name="UpdateMenuItem" Header="Check for updates…" Click="OnUpdateMenuClicked" />
                     <Separator />
                     <MenuItem Header="Exit" Click="OnExitClicked" />
                 </ContextMenu>
