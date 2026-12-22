@@ -25,18 +25,37 @@ public partial class App : Application
     private MainWindow? _mainWindow;
     private QuickAddWindow? _quickAdd;
     private SettingsWindow? _settings;
+    private UpdateWindow? _updateWindow;
     private bool _capturing;
+    private bool _notificationIsUpdate;
+
+    /// <summary>Passed to the new version when SnapDo restarts after updating itself.</summary>
+    private const string AfterUpdateArgument = "--after-update";
 
     public TaskStore Store { get; private set; } = null!;
     public TokenStore Tokens { get; } = TokenStore.ForTodoist();
     public SyncService Sync { get; private set; } = null!;
+    public UpdateService Updates { get; private set; } = null!;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
         DispatcherUnhandledException += OnUnhandledException;
+        var afterUpdate = e.Args.Contains(AfterUpdateArgument);
 
         _singleInstance = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out var isFirstInstance);
+        if (!isFirstInstance && afterUpdate)
+        {
+            // The old version is still shutting down: wait for it to let go.
+            try
+            {
+                isFirstInstance = _singleInstance.WaitOne(TimeSpan.FromSeconds(15));
+            }
+            catch (AbandonedMutexException)
+            {
+                isFirstInstance = true;
+            }
+        }
         if (!isFirstInstance)
         {
             MessageBox.Show("SnapDo is already running. Look for its icon in the system tray.", "SnapDo");
@@ -57,13 +76,112 @@ public partial class App : Application
         Sync = new SyncService(Store, Tokens);
         Sync.TasksChanged += (_, _) => RefreshMainWindowIfVisible();
         Sync.Reconfigure();
-        Log.Info($"SnapDo {AppInfo.Version} started");
+        Log.Info($"SnapDo {AppInfo.Version} started" + (afterUpdate ? " (just updated)" : string.Empty));
+
+        Updates = new UpdateService(Store);
+        Updates.UpdateFound += OnUpdateFound;
+        Updates.AvailableChanged += (_, _) => UpdateTrayMenu();
+        _trayIcon.TrayBalloonTipClicked += (_, _) =>
+        {
+            if (_notificationIsUpdate && Updates.Available is { } update)
+            {
+                ShowUpdateWindow(update);
+            }
+        };
+        Updates.Start();
 
         ShowMainWindow();
+        if (afterUpdate)
+        {
+            ShowNotification($"SnapDo updated to {AppInfo.Version} ✓", "Your tasks and settings are kept.", NotificationIcon.Info);
+        }
+    }
+
+    private void ShowNotification(string title, string message, NotificationIcon icon, bool isUpdate = false)
+    {
+        _notificationIsUpdate = isUpdate;
+        _trayIcon?.ShowNotification(title, message, icon);
+    }
+
+    private void OnUpdateFound(object? sender, Core.Updates.UpdateInfo update) =>
+        ShowNotification($"SnapDo {update.Version} is available", "Click here to see what's new and update.",
+            NotificationIcon.Info, isUpdate: true);
+
+    private void UpdateTrayMenu()
+    {
+        UpdateMenuItem.Header = Updates.Available is { } update ? $"Update to {update.Version}…" : "Check for updates…";
+        UpdateMenuItem.FontWeight = Updates.Available is null ? FontWeights.Normal : FontWeights.SemiBold;
+        _mainWindow?.ShowUpdate(Updates.Available);
+    }
+
+    private System.Windows.Controls.MenuItem UpdateMenuItem =>
+        (System.Windows.Controls.MenuItem)_trayIcon!.ContextMenu!.Items
+            .OfType<System.Windows.Controls.MenuItem>().First(i => i.Name == "UpdateMenuItem");
+
+    private async void OnUpdateMenuClicked(object sender, RoutedEventArgs e) => await CheckForUpdatesInteractiveAsync();
+
+    /// <summary>"Check for updates": shows the update, or says this is the latest version.</summary>
+    public async Task CheckForUpdatesInteractiveAsync()
+    {
+        if (Updates.Available is { } known)
+        {
+            ShowUpdateWindow(known);
+            return;
+        }
+        try
+        {
+            if (await Updates.CheckAsync(userAsked: true) is { } update)
+            {
+                ShowUpdateWindow(update);
+            }
+            else
+            {
+                ShowNotification("SnapDo is up to date", $"You have the latest version, {AppInfo.Version}.", NotificationIcon.Info);
+            }
+        }
+        catch (Core.Updates.UpdateException ex)
+        {
+            ShowNotification("Couldn't check for updates", ex.Message, NotificationIcon.Warning);
+        }
+    }
+
+    public void ShowUpdateWindow(Core.Updates.UpdateInfo update)
+    {
+        if (_updateWindow is null)
+        {
+            _updateWindow = new UpdateWindow(Updates, update, RestartAfterUpdate);
+            _updateWindow.Closed += (_, _) => _updateWindow = null;
+            _updateWindow.Show();
+        }
+        _updateWindow.Activate();
+    }
+
+    /// <summary>Starts the freshly installed exe and exits this (old) one.</summary>
+    private void RestartAfterUpdate(string exePath)
+    {
+        try
+        {
+            // Let go of the single-instance lock first; the new process also waits for it.
+            _singleInstance?.ReleaseMutex();
+            _singleInstance?.Dispose();
+            _singleInstance = null;
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exePath, AfterUpdateArgument)
+            {
+                UseShellExecute = false,
+                WorkingDirectory = System.IO.Path.GetDirectoryName(exePath),
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Restart after update failed", ex);
+            MessageBox.Show("SnapDo was updated. Start it again from the same place to use the new version.", "SnapDo");
+        }
+        OnExitClicked(this, new RoutedEventArgs());
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        Updates?.Dispose();
         Sync?.Dispose();
         _hotkey?.Dispose();
         _quickSaveHotkey?.Dispose();
@@ -291,7 +409,7 @@ public partial class App : Application
     {
         if (_settings is null)
         {
-            _settings = new SettingsWindow(Store, Tokens, Sync);
+            _settings = new SettingsWindow(Store, Tokens, Sync, Updates, CheckForUpdatesInteractiveAsync);
             _settings.Closed += (_, _) => _settings = null;
             _settings.Show();
         }
@@ -312,7 +430,17 @@ public partial class App : Application
 
     private void ShowMainWindow()
     {
-        _mainWindow ??= new MainWindow(Store, HotkeyDescription, Sync, ShowSettings);
+        if (_mainWindow is null)
+        {
+            _mainWindow = new MainWindow(Store, HotkeyDescription, Sync, ShowSettings, () =>
+            {
+                if (Updates.Available is { } update)
+                {
+                    ShowUpdateWindow(update);
+                }
+            });
+            _mainWindow.ShowUpdate(Updates.Available);
+        }
         _mainWindow.Refresh();
         _mainWindow.Show();
         if (_mainWindow.WindowState == WindowState.Minimized)

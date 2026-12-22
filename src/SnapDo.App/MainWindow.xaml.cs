@@ -16,18 +16,20 @@ public partial class MainWindow : Window
     private readonly string _hotkey;
     private readonly SyncService _sync;
     private readonly Action _showSettings;
+    private readonly Action _showUpdate;
     private string? _filterKey;
     private bool _updatingFilter;
 
     /// <summary>When false, closing the window just hides it back to the tray.</summary>
     public bool AllowClose { get; set; }
 
-    public MainWindow(TaskStore store, string hotkey, SyncService sync, Action showSettings)
+    public MainWindow(TaskStore store, string hotkey, SyncService sync, Action showSettings, Action showUpdate)
     {
         _store = store;
         _hotkey = hotkey;
         _sync = sync;
         _showSettings = showSettings;
+        _showUpdate = showUpdate;
         InitializeComponent();
         Title = $"SnapDo {AppInfo.Version}";
 
@@ -36,6 +38,15 @@ public partial class MainWindow : Window
     }
 
     private void OnSettingsClicked(object sender, RoutedEventArgs e) => _showSettings();
+
+    /// <summary>Shows or hides the "new version available" banner.</summary>
+    public void ShowUpdate(Core.Updates.UpdateInfo? update)
+    {
+        UpdateBanner.Visibility = update is null ? Visibility.Collapsed : Visibility.Visible;
+        UpdateBannerText.Text = update is null ? string.Empty : $"SnapDo {update.Version} is available (you have {AppInfo.Version}).";
+    }
+
+    private void OnUpdateBannerClicked(object sender, RoutedEventArgs e) => _showUpdate();
 
     public void Refresh()
     {
