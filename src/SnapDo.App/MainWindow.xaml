@@ -27,7 +27,8 @@
 
         <ListBox x:Name="TaskList" HorizontalContentAlignment="Stretch" KeyDown="OnTaskListKeyDown"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                 ToolTip="Select a task and press Delete to remove it">
+                 MouseDoubleClick="OnTaskDoubleClicked"
+                 ToolTip="Double-click or F2 to edit  ·  Delete key to remove">
             <ListBox.ItemTemplate>
                 <DataTemplate>
                     <DockPanel Margin="0,3">
@@ -40,6 +41,14 @@
                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
                         </Grid>
+                        <Button DockPanel.Dock="Right" Content="🗑" Padding="6,1" Margin="4,0,0,0"
+                                VerticalAlignment="Center" Tag="{Binding}" ToolTip="Delete"
+                                AutomationProperties.Name="Delete task"
+                                Click="OnDeleteClicked" />
+                        <Button DockPanel.Dock="Right" Content="✎" Padding="6,1" Margin="8,0,0,0"
+                                VerticalAlignment="Center" Tag="{Binding}" ToolTip="Edit"
+                                AutomationProperties.Name="Edit task"
+                                Click="OnEditClicked" />
                         <Button DockPanel.Dock="Right" Content="Open" Padding="10,1" Margin="8,0,0,0"
                                 VerticalAlignment="Center"
                                 Tag="{Binding}" ToolTip="{Binding OpenToolTip}"

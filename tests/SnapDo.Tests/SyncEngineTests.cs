@@ -35,6 +35,26 @@ internal sealed class FakeProvider : ITaskSyncProvider
         return Task.CompletedTask;
     }
 
+    public Task UpdateTaskAsync(string remoteId, TaskItem task, CancellationToken ct = default)
+    {
+        Calls++;
+        if (FailAllWith is not null) throw FailAllWith;
+        if (Deleted.Contains(remoteId) || !Remote.ContainsKey(remoteId))
+            throw new SyncException(SyncFailure.NotFound, "gone");
+        Remote[remoteId] = (task.Text, Remote[remoteId].Done);
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteTaskAsync(string remoteId, CancellationToken ct = default)
+    {
+        Calls++;
+        if (FailAllWith is not null) throw FailAllWith;
+        if (Deleted.Contains(remoteId) || !Remote.Remove(remoteId))
+            throw new SyncException(SyncFailure.NotFound, "gone");
+        Deleted.Add(remoteId);
+        return Task.CompletedTask;
+    }
+
     public Task<IReadOnlySet<string>> GetOpenIdsAsync(IReadOnlyCollection<string> remoteIds, CancellationToken ct = default)
     {
         Calls++;
@@ -176,6 +196,132 @@ public sealed class SyncEngineTests : IDisposable
         Assert.Equal(SyncFailure.Unauthorized, result.Stopped?.Failure);
         Assert.Equal(1, _remote.Calls); // stopped at the first call
         Assert.All(_store.GetAll(), t => Assert.Null(t.SyncError));
+    }
+
+    [Fact]
+    public async Task EditedText_IsPushed_Once()
+    {
+        var t = _store.Add("old");
+        await _engine.RunOnceAsync();
+        var rid = Get(t.Id).RemoteId!;
+
+        _store.UpdateText(t.Id, "new");
+        Assert.True(Get(t.Id).TextDirty);
+        var result = await _engine.RunOnceAsync();
+
+        Assert.Equal(1, result.Updated);
+        Assert.Equal("new", _remote.Remote[rid].Text);
+        Assert.False(Get(t.Id).TextDirty);
+        Assert.Equal(0, (await _engine.RunOnceAsync()).Updated);
+    }
+
+    [Fact]
+    public async Task EditBeforeFirstSync_IsJustCreatedWithNewText()
+    {
+        var t = _store.Add("old");
+        _store.UpdateText(t.Id, "new");
+        Assert.False(Get(t.Id).TextDirty);
+
+        await _engine.RunOnceAsync();
+
+        Assert.Equal("new", Assert.Single(_remote.Remote).Value.Text);
+    }
+
+    [Fact]
+    public async Task EditAndComplete_BothPushed()
+    {
+        var t = _store.Add("old");
+        await _engine.RunOnceAsync();
+        var rid = Get(t.Id).RemoteId!;
+
+        _store.UpdateText(t.Id, "new");
+        _store.SetDone(t.Id, true);
+        await _engine.RunOnceAsync();
+
+        Assert.Equal(("new", true), _remote.Remote[rid]);
+    }
+
+    [Fact]
+    public async Task EditedOpenTask_DeletedRemotely_IsCreatedAgain()
+    {
+        var t = _store.Add("old");
+        await _engine.RunOnceAsync();
+        var oldId = Get(t.Id).RemoteId!;
+        _remote.Deleted.Add(oldId);
+
+        _store.UpdateText(t.Id, "new");
+        var result = await _engine.RunOnceAsync();
+
+        Assert.True(result.Succeeded);
+        var newId = Get(t.Id).RemoteId!;
+        Assert.NotEqual(oldId, newId);
+        Assert.Equal(("new", false), _remote.Remote[newId]);
+        Assert.False(Get(t.Id).IsDone);
+    }
+
+    [Fact]
+    public async Task DeletedLocally_IsDeletedRemotely_ThenPurged()
+    {
+        var keep = _store.Add("keep");
+        var drop = _store.Add("drop");
+        await _engine.RunOnceAsync();
+        var rid = Get(drop.Id).RemoteId!;
+
+        Assert.True(_store.Delete(drop.Id));
+        Assert.Single(_store.GetAll()); // hidden straight away
+        Assert.Single(_store.GetPendingDeletes());
+
+        var result = await _engine.RunOnceAsync();
+
+        Assert.Equal(1, result.Deleted);
+        Assert.Contains(rid, _remote.Deleted);
+        Assert.Empty(_store.GetPendingDeletes());
+        Assert.Equal(keep.Id, Assert.Single(_store.GetAll()).Id);
+    }
+
+    [Fact]
+    public async Task DeletedLocally_AlreadyGoneRemotely_IsPurged()
+    {
+        var t = _store.Add("a");
+        await _engine.RunOnceAsync();
+        _remote.Deleted.Add(Get(t.Id).RemoteId!);
+
+        _store.Delete(t.Id);
+        var result = await _engine.RunOnceAsync();
+
+        Assert.True(result.Succeeded);
+        Assert.Empty(_store.GetPendingDeletes());
+    }
+
+    [Fact]
+    public async Task DeleteWhileOffline_IsRetriedNextRun()
+    {
+        var t = _store.Add("a");
+        await _engine.RunOnceAsync();
+        _store.Delete(t.Id);
+
+        _remote.FailAllWith = new SyncException(SyncFailure.Unavailable, "offline");
+        var failed = await _engine.RunOnceAsync();
+        Assert.NotNull(failed.Stopped);
+        Assert.Single(_store.GetPendingDeletes());
+
+        _remote.FailAllWith = null;
+        await _engine.RunOnceAsync();
+        Assert.Empty(_store.GetPendingDeletes());
+        Assert.Empty(_remote.Remote);
+    }
+
+    [Fact]
+    public async Task UnlinkAll_DropsPendingDeletes()
+    {
+        var t = _store.Add("a");
+        await _engine.RunOnceAsync();
+        _store.Delete(t.Id);
+
+        _store.UnlinkAll();
+
+        Assert.Empty(_store.GetPendingDeletes());
+        Assert.Empty(_store.GetAll());
     }
 
     [Fact]

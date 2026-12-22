@@ -11,6 +11,12 @@ public interface ITaskSyncProvider
     /// <summary>Completes or reopens a task. Throws <see cref="SyncException"/> with NotFound if it no longer exists.</summary>
     Task SetCompletedAsync(string remoteId, bool completed, CancellationToken ct = default);
 
+    /// <summary>Replaces a task's text. Throws <see cref="SyncException"/> with NotFound if it no longer exists.</summary>
+    Task UpdateTaskAsync(string remoteId, TaskItem task, CancellationToken ct = default);
+
+    /// <summary>Deletes a task. Throws <see cref="SyncException"/> with NotFound if it no longer exists.</summary>
+    Task DeleteTaskAsync(string remoteId, CancellationToken ct = default);
+
     /// <returns>The subset of <paramref name="remoteIds"/> that are still open (not completed, not deleted).</returns>
     Task<IReadOnlySet<string>> GetOpenIdsAsync(IReadOnlyCollection<string> remoteIds, CancellationToken ct = default);
 }
