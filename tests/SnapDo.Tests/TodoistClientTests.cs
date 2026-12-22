@@ -75,6 +75,38 @@ public class TodoistClientTests
     }
 
     [Fact]
+    public async Task UpdateTask_PostsContentAndDescription_NotProjectOrLabels()
+    {
+        _handler.Reply(HttpStatusCode.OK, """{"id":"abc","content":"x"}""");
+        var task = new TaskItem(1, "New title\nmore detail", DateTimeOffset.UtcNow, false, null,
+            new TaskSource("Slack", "slack", null, "#design - Acme - Slack", null));
+
+        await new TodoistClient("tok123", "proj9", _handler, addSourceLabel: true).UpdateTaskAsync("abc", task);
+
+        var req = Assert.Single(_handler.Requests);
+        Assert.Equal(HttpMethod.Post, req.Method);
+        Assert.Equal("https://api.todoist.com/api/v1/tasks/abc", req.Url);
+        using var json = JsonDocument.Parse(req.Body!);
+        Assert.Equal("New title", json.RootElement.GetProperty("content").GetString());
+        Assert.StartsWith("more detail", json.RootElement.GetProperty("description").GetString());
+        Assert.False(json.RootElement.TryGetProperty("project_id", out _));
+        Assert.False(json.RootElement.TryGetProperty("labels", out _));
+    }
+
+    [Fact]
+    public async Task DeleteTask_SendsDelete_AndMapsNotFound()
+    {
+        _handler.Reply(HttpStatusCode.NoContent);
+        await Client().DeleteTaskAsync("abc");
+        Assert.Equal(HttpMethod.Delete, _handler.Requests[0].Method);
+        Assert.Equal("https://api.todoist.com/api/v1/tasks/abc", _handler.Requests[0].Url);
+
+        _handler.Reply(HttpStatusCode.NotFound, "{}");
+        var ex = await Assert.ThrowsAsync<SyncException>(() => Client().DeleteTaskAsync("gone"));
+        Assert.Equal(SyncFailure.NotFound, ex.Failure);
+    }
+
+    [Fact]
     public async Task GetOpenIds_FiltersByIds_AndFollowsPages()
     {
         _handler.Reply(HttpStatusCode.OK, """{"results":[{"id":"a"}],"next_cursor":"c2"}""");

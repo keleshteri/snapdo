@@ -90,12 +90,89 @@ public partial class MainWindow : Window
 
     private void OnTaskListKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key == System.Windows.Input.Key.Delete && TaskList.SelectedItem is TaskRow row)
+        if (TaskList.SelectedItem is not TaskRow row)
         {
-            _store.Delete(row.Id);
-            Refresh();
+            return;
+        }
+        if (e.Key == System.Windows.Input.Key.Delete)
+        {
+            DeleteTask(row);
             e.Handled = true;
         }
+        else if (e.Key == System.Windows.Input.Key.F2)
+        {
+            EditTask(row);
+            e.Handled = true;
+        }
+    }
+
+    private void OnTaskDoubleClicked(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        // Only a double-click on a task, not on the scrollbar or empty space.
+        if (e.OriginalSource is DependencyObject source
+            && !IsInsideButton(source)
+            && ItemsControl.ContainerFromElement(TaskList, source) is ListBoxItem { DataContext: TaskRow row })
+        {
+            EditTask(row);
+            e.Handled = true;
+        }
+    }
+
+    private static bool IsInsideButton(DependencyObject? element)
+    {
+        for (; element is not null and not ListBoxItem;
+             element = element is System.Windows.Media.Visual
+                 ? System.Windows.Media.VisualTreeHelper.GetParent(element)
+                 : LogicalTreeHelper.GetParent(element))
+        {
+            if (element is Button)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void OnEditClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: TaskRow row })
+        {
+            EditTask(row);
+        }
+    }
+
+    private void OnDeleteClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: TaskRow row })
+        {
+            DeleteTask(row);
+        }
+    }
+
+    private void EditTask(TaskRow row)
+    {
+        var dialog = new EditTaskWindow(_store, row.Item, _sync.IsConnected) { Owner = this };
+        if (dialog.ShowDialog() == true)
+        {
+            Refresh();
+            _sync.RequestSync();
+        }
+    }
+
+    private void DeleteTask(TaskRow row)
+    {
+        var alsoTodoist = _sync.IsConnected && row.Item.RemoteId is not null
+            ? "\n\nIt is also deleted from Todoist."
+            : string.Empty;
+        var answer = MessageBox.Show(this, $"Delete this task?\n\n{TaskText.Preview(row.Text, 120)}{alsoTodoist}",
+            "Delete task", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+        if (answer != MessageBoxResult.OK)
+        {
+            return;
+        }
+        _store.Delete(row.Id);
+        Refresh();
+        _sync.RequestSync();
     }
 
     private void OnOpenSourceClicked(object sender, RoutedEventArgs e)

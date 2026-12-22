@@ -9,7 +9,7 @@ namespace SnapDo.Core;
 /// </summary>
 public sealed class TaskStore
 {
-    public const int SchemaVersion = 3;
+    public const int SchemaVersion = 4;
 
     private readonly string _connectionString;
 
@@ -80,6 +80,19 @@ public sealed class TaskStore
                 """, tx);
             tx.Commit();
         }
+
+        if (version < 4)
+        {
+            // v4: editing and deleting. A deleted task that is linked to the online service stays
+            // (hidden) until sync deletes the online copy; text_dirty marks an edit not yet pushed.
+            using var tx = conn.BeginTransaction();
+            Execute(conn, """
+                ALTER TABLE tasks ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE tasks ADD COLUMN text_dirty INTEGER NOT NULL DEFAULT 0;
+                PRAGMA user_version = 4;
+                """, tx);
+            tx.Commit();
+        }
     }
 
     public int GetSchemaVersion()
@@ -123,8 +136,9 @@ public sealed class TaskStore
         cmd.CommandText = """
             SELECT id, text, created_at, is_done, completed_at,
                    source_app, source_process, source_exe, source_title, source_url,
-                   remote_id, remote_done, sync_error
+                   remote_id, remote_done, sync_error, text_dirty
             FROM tasks
+            WHERE is_deleted = 0
             ORDER BY is_done ASC, created_at DESC;
             """;
 
@@ -145,7 +159,8 @@ public sealed class TaskStore
                 source.IsEmpty ? null : source,
                 NullableString(reader, 10),
                 reader.GetInt64(11) != 0,
-                NullableString(reader, 12)));
+                NullableString(reader, 12),
+                reader.GetInt64(13) != 0));
         }
         return items;
     }
@@ -174,11 +189,58 @@ public sealed class TaskStore
         cmd.ExecuteNonQuery();
     }
 
-    /// <summary>Forgets every link to the online service (tasks stay there). Used when disconnecting.</summary>
+    /// <summary>
+    /// Forgets every link to the online service (tasks stay there). Used when switching accounts.
+    /// Tasks deleted here that were still waiting for their online copy to be deleted are dropped for good.
+    /// </summary>
     public void UnlinkAll()
     {
         using var conn = Open();
-        Execute(conn, "UPDATE tasks SET remote_id = NULL, remote_done = 0, sync_error = NULL;");
+        using var tx = conn.BeginTransaction();
+        Execute(conn, """
+            DELETE FROM tasks WHERE is_deleted = 1;
+            UPDATE tasks SET remote_id = NULL, remote_done = 0, sync_error = NULL, text_dirty = 0;
+            """, tx);
+        tx.Commit();
+    }
+
+    /// <summary>Tasks deleted here whose online copy still has to be deleted.</summary>
+    public IReadOnlyList<(long Id, string RemoteId)> GetPendingDeletes()
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT id, remote_id FROM tasks WHERE is_deleted = 1 AND remote_id IS NOT NULL;";
+        var list = new List<(long, string)>();
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            list.Add((reader.GetInt64(0), reader.GetString(1)));
+        }
+        return list;
+    }
+
+    /// <summary>Removes a deleted task for good, once its online copy is gone.</summary>
+    public void Purge(long id)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM tasks WHERE id = $id AND is_deleted = 1;";
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Records that the online copy now has <paramref name="pushedText"/>. If the text was
+    /// edited again meanwhile, the task stays marked so the newer edit is pushed next time.
+    /// </summary>
+    public void MarkTextSynced(long id, string pushedText)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE tasks SET text_dirty = 0 WHERE id = $id AND text = $text;";
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.Parameters.AddWithValue("$text", pushedText);
+        cmd.ExecuteNonQuery();
     }
 
     // ---- Settings ---------------------------------------------------------
@@ -222,12 +284,37 @@ public sealed class TaskStore
         cmd.ExecuteNonQuery();
     }
 
+    /// <summary>Changes a task's text. A synced task is marked so the change is pushed online.</summary>
+    /// <returns>True if the task exists.</returns>
+    public bool UpdateText(long id, string text)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE tasks
+            SET text_dirty = CASE WHEN remote_id IS NULL THEN 0 WHEN text = $text THEN text_dirty ELSE 1 END,
+                text = $text
+            WHERE id = $id AND is_deleted = 0;
+            """;
+        cmd.Parameters.AddWithValue("$text", text.Trim());
+        cmd.Parameters.AddWithValue("$id", id);
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
+    /// <summary>
+    /// Deletes a task. One linked to the online service is only hidden until sync deletes
+    /// the online copy too; any other task is removed straight away.
+    /// </summary>
     /// <returns>True if a task was deleted.</returns>
     public bool Delete(long id)
     {
         using var conn = Open();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "DELETE FROM tasks WHERE id = $id;";
+        cmd.CommandText = """
+            UPDATE tasks SET is_deleted = 1 WHERE id = $id AND is_deleted = 0 AND remote_id IS NOT NULL;
+            DELETE FROM tasks WHERE id = $id AND remote_id IS NULL;
+            """;
         cmd.Parameters.AddWithValue("$id", id);
         return cmd.ExecuteNonQuery() > 0;
     }

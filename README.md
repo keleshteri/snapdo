@@ -2,7 +2,7 @@
 
 Highlight text anywhere on Windows, press a hotkey, and it's on your to-do list.
 
-> **Status: v6.** Hotkey capture, instant save, clipboard fallback, source tracking with icons and filters, and optional sync to Todoist.
+> **Status: v7.** Hotkey capture, instant save, clipboard fallback, source tracking with icons and filters, editing and deleting tasks, and optional sync to Todoist.
 
 ## How to use
 
@@ -17,7 +17,7 @@ Highlight text anywhere on Windows, press a hotkey, and it's on your to-do list.
 - **Nothing selected?** If you copied text in the last 30 seconds (Ctrl+C, or "Copy" in a menu), SnapDo uses that. This also works in terminals: copy the text, then press the hotkey.
 - If there is nothing to use, the popup opens empty so you can type a task.
 
-Open the task list by double-clicking the blue **S** tray icon. Tick tasks off, or select one and press **Delete**.
+Open the task list by double-clicking the blue **S** tray icon. Tick tasks off. To change a task, click **✎** (or double-click it, or press **F2**). To remove one, click **🗑** (or select it and press **Delete**).
 
 ### Where tasks come from
 
@@ -44,7 +44,7 @@ How it behaves:
 - Captured tasks get a Todoist label for their source, such as `@slack`, `@clickup`, `@github` or `@browser`, so you can filter in Todoist too. Turn this off in Settings. Tasks typed into SnapDo get no label.
 - Ticking a task done (or undone) in SnapDo finishes (or reopens) it in Todoist. Finishing or deleting it in Todoist marks it done in SnapDo.
 - Tasks already done before you connect are not copied.
-- Deleting a task in SnapDo only unlinks it; the Todoist copy is left alone.
+- Editing a task in SnapDo updates its title and description in Todoist. Deleting it in SnapDo deletes it in Todoist too (SnapDo asks first). Changes made while offline or disconnected are sent at the next sync.
 - Sync runs a few seconds after each change, every 5 minutes, and on **Sync now** in the tray menu.
 - The token is stored encrypted with Windows DPAPI for your account only (`%AppData%\SnapDo\todoist.token`) and is only sent to Todoist.
 - Connecting a different Todoist account resets the links so tasks are not mixed between accounts.
@@ -132,4 +132,5 @@ The exe isn't code-signed yet, so Windows SmartScreen shows *"Windows protected 
 - **v4** — instant-save hotkey (Ctrl+Alt+Shift+T) and recent-clipboard fallback ✅
 - **v5** — source icons, filter by source, Todoist source labels, ClickUp-aware titles ✅
 - **v6** — app icon, version number, local build script and GitHub releases ✅
+- **v7** — edit and delete tasks, synced to Todoist ✅
 - Later: ClickUp as a second sync provider (`ITaskSyncProvider`)

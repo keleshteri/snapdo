@@ -50,5 +50,11 @@ public sealed class TaskStoreMigrationTests : IDisposable
         // New tasks with a source work on the upgraded database.
         store.Add("new task", new TaskSource("Slack", "slack", null, "#design - Acme - Slack", null));
         Assert.Equal("Slack", store.GetAll().First(t => t.Text == "new task").Source?.AppName);
+
+        // Editing and deleting (v4) work on old tasks too.
+        Assert.True(store.UpdateText(old.Id, "old task, edited"));
+        Assert.False(store.GetAll().First(t => t.Id == old.Id).TextDirty);
+        Assert.True(store.Delete(old.Id));
+        Assert.Equal("new task", Assert.Single(store.GetAll()).Text);
     }
 }

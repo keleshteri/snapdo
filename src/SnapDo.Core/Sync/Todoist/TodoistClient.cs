@@ -13,7 +13,7 @@ public sealed record TodoistUser(string Id, string? FullName);
 
 /// <summary>
 /// Minimal client for the Todoist API v1 (https://api.todoist.com/api/v1/).
-/// Only what SnapDo needs: create, close/reopen, list open tasks by id, list projects.
+/// Only what SnapDo needs: create, update, delete, close/reopen, list open tasks by id, list projects.
 /// </summary>
 public sealed class TodoistClient : ITaskSyncProvider, IDisposable
 {
@@ -66,6 +66,19 @@ public sealed class TodoistClient : ITaskSyncProvider, IDisposable
     {
         var path = $"tasks/{Uri.EscapeDataString(remoteId)}/{(completed ? "close" : "reopen")}";
         await SendAsync<object>(HttpMethod.Post, path, null, ct);
+    }
+
+    /// <summary>Replaces the title and description; labels and project are left as they are.</summary>
+    public async Task UpdateTaskAsync(string remoteId, TaskItem task, CancellationToken ct = default)
+    {
+        var (content, description) = BuildContent(task);
+        await SendAsync<object>(HttpMethod.Post, $"tasks/{Uri.EscapeDataString(remoteId)}",
+            new UpdateTaskRequest(content, description), ct);
+    }
+
+    public async Task DeleteTaskAsync(string remoteId, CancellationToken ct = default)
+    {
+        await SendAsync<object>(HttpMethod.Delete, $"tasks/{Uri.EscapeDataString(remoteId)}", null, ct);
     }
 
     public async Task<IReadOnlySet<string>> GetOpenIdsAsync(IReadOnlyCollection<string> remoteIds, CancellationToken ct = default)
@@ -241,6 +254,8 @@ public sealed class TodoistClient : ITaskSyncProvider, IDisposable
     }
 
     private sealed record CreateTaskRequest(string Content, string? Description, string? ProjectId, List<string>? Labels);
+
+    private sealed record UpdateTaskRequest(string Content, string? Description);
 
     private sealed record IdOnly(string Id);
 
