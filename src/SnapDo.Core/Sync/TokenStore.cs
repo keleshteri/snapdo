@@ -18,6 +18,10 @@ public sealed class TokenStore(string filePath)
     public void Save(string token)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(token);
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("The Todoist token is encrypted with Windows DPAPI.");
+        }
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(filePath))!);
         var encrypted = ProtectedData.Protect(Encoding.UTF8.GetBytes(token.Trim()), Entropy, DataProtectionScope.CurrentUser);
         File.WriteAllBytes(filePath, encrypted);
@@ -29,6 +33,10 @@ public sealed class TokenStore(string filePath)
         if (!File.Exists(filePath))
         {
             return null;
+        }
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("The Todoist token is encrypted with Windows DPAPI.");
         }
         try
         {

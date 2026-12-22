@@ -1,0 +1,12 @@
+<Project>
+  <!--
+    The app version lives here. A release build overrides it from the git tag
+    (build/publish.ps1 -Version 0.6.0, or pushing tag v0.6.0 to GitHub).
+  -->
+  <PropertyGroup>
+    <VersionPrefix>0.6.0</VersionPrefix>
+    <Product>SnapDo</Product>
+    <Company>keleshteri</Company>
+    <Copyright>Copyright © keleshteri</Copyright>
+  </PropertyGroup>
+</Project>

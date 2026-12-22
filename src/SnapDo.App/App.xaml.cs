@@ -57,7 +57,7 @@ public partial class App : Application
         Sync = new SyncService(Store, Tokens);
         Sync.TasksChanged += (_, _) => RefreshMainWindowIfVisible();
         Sync.Reconfigure();
-        Log.Info("SnapDo started");
+        Log.Info($"SnapDo {AppInfo.Version} started");
 
         ShowMainWindow();
     }

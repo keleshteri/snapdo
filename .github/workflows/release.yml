@@ -1,0 +1,72 @@
+name: Release
+
+# Push a version tag to publish a GitHub Release:
+#   git tag v0.6.0
+#   git push origin v0.6.0
+# A tag with a suffix (v0.7.0-beta.1) is published as a pre-release.
+# "Run workflow" in the Actions tab builds the zips without publishing anything.
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to build, e.g. 0.6.0 (test build only, nothing is published)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Work out the version
+        id: version
+        shell: pwsh
+        env:
+          REQUESTED: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
+        run: |
+          $v = $env:REQUESTED.Trim().TrimStart('v')
+          if ($v -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "Version '$v' is not like 1.2.3 or 1.2.3-beta.1." }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "prerelease=$($v.Contains('-').ToString().ToLower())" >> $env:GITHUB_OUTPUT
+
+      - name: Test and build
+        shell: pwsh
+        run: ./build/publish.ps1 -Version ${{ steps.version.outputs.version }} -Runtime win-x64,win-arm64
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SnapDo-${{ steps.version.outputs.version }}
+          path: |
+            artifacts/*.zip
+            artifacts/*.sha256
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = '${{ steps.version.outputs.version }}'
+          $notes = @"
+          ## Download
+
+          - **SnapDo-$v-win-x64.zip**: most Windows 10/11 PCs
+          - **SnapDo-$v-win-arm64.zip**: Windows on ARM (Surface Pro X, Snapdragon laptops)
+
+          Unzip and run ``SnapDo.exe``. Nothing to install, and .NET is included. Your tasks stay in ``%AppData%\SnapDo``, so a new version keeps them: exit SnapDo from the tray, replace the exe, start it again.
+
+          Windows may show *"Windows protected your PC"* because the app isn't code-signed yet. Click **More info**, then **Run anyway**.
+          "@
+          $flags = @('--title', "SnapDo $v", '--notes', $notes, '--generate-notes', '--verify-tag')
+          if ('${{ steps.version.outputs.prerelease }}' -eq 'true') { $flags += '--prerelease' }
+          gh release create '${{ github.ref_name }}' (Get-ChildItem artifacts -File | ForEach-Object FullName) @flags

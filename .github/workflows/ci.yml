@@ -9,10 +9,21 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       - run: dotnet restore SnapDo.slnx
       - run: dotnet build SnapDo.slnx --no-restore -c Release
       - run: dotnet test SnapDo.slnx --no-build -c Release
+
+      # A ready-to-run SnapDo.exe for every PR and push, kept for 14 days (Actions run → Artifacts).
+      - name: Package
+        shell: pwsh
+        run: ./build/publish.ps1 -SkipTests
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SnapDo-win-x64-${{ github.sha }}
+          path: artifacts/publish/win-x64/SnapDo.exe
+          retention-days: 14
+          if-no-files-found: error

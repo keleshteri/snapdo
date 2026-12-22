@@ -2,7 +2,7 @@
 
 Highlight text anywhere on Windows, press a hotkey, and it's on your to-do list.
 
-> **Status: v5.** Hotkey capture, instant save, clipboard fallback, source tracking with icons and filters, and optional sync to Todoist.
+> **Status: v6.** Hotkey capture, instant save, clipboard fallback, source tracking with icons and filters, and optional sync to Todoist.
 
 ## How to use
 
@@ -80,6 +80,39 @@ Set `SNAPDO_DATA_DIR` to use a different folder, e.g. for testing.
 dotnet test
 ```
 
+## Build and release
+
+### On your PC
+
+```powershell
+.\build\publish.ps1                    # tests, then artifacts\SnapDo-<version>-win-x64.zip
+.\build\publish.ps1 -Version 0.6.1     # a specific version
+.\build\publish.ps1 -Runtime win-x64,win-arm64 -SkipTests
+```
+
+The zip holds one `SnapDo.exe` (about 60 MB) that includes .NET, so it runs on any Windows 10/11 PC without installing anything.
+Unzipped exes are in `artifacts\publish\<runtime>\`. A `.sha256` file is written next to each zip.
+
+The version number lives in `Directory.Build.props` (`VersionPrefix`). It shows in the window title and in `snapdo.log`.
+
+### On GitHub
+
+- **Every pull request and push to main:** CI runs the tests and keeps a ready-to-run `SnapDo.exe` for 14 days (Actions → the run → *Artifacts*).
+- **A release:** bump `VersionPrefix` if needed, merge, then tag `main`:
+
+  ```powershell
+  git checkout main; git pull
+  git tag v0.6.0
+  git push origin v0.6.0
+  ```
+
+  The *Release* workflow runs the tests, builds x64 and ARM64 zips, and publishes a GitHub Release with download notes and the changes since the last tag.
+  A tag like `v0.7.0-beta.1` becomes a pre-release. *Run workflow* on the Release workflow (Actions tab) makes a test build without publishing.
+
+The exe isn't code-signed yet, so Windows SmartScreen shows *"Windows protected your PC"* the first time: **More info**, then **Run anyway**.
+
+**Updating:** exit SnapDo from the tray, replace `SnapDo.exe`, start it again. Tasks, settings and the Todoist token are in `%AppData%\SnapDo` and are kept.
+
 ## Project layout
 
 | Path | What it is |
@@ -87,6 +120,8 @@ dotnet test
 | `src/SnapDo.App` | WPF tray app: tray icon, hotkey (`Interop/`), text capture (`Capture/`), popup and list windows |
 | `src/SnapDo.Core` | Task model, SQLite storage and migrations, sync engine and Todoist client (`Sync/`), text cleanup, window-title and URL rules, capture safety, logging. No UI dependencies |
 | `tests/SnapDo.Tests` | xUnit tests for Core |
+| `build/publish.ps1` | Release build: tests, single-file exe, zip and checksum |
+| `.github/workflows` | CI (`ci.yml`) and GitHub Releases from version tags (`release.yml`) |
 
 ## Roadmap
 
@@ -96,4 +131,5 @@ dotnet test
 - **v3** — optional sync to Todoist (local DB stays the source of truth) ✅
 - **v4** — instant-save hotkey (Ctrl+Alt+Shift+T) and recent-clipboard fallback ✅
 - **v5** — source icons, filter by source, Todoist source labels, ClickUp-aware titles ✅
+- **v6** — app icon, version number, local build script and GitHub releases ✅
 - Later: ClickUp as a second sync provider (`ITaskSyncProvider`)

@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <ProjectReference Include="..\SnapDo.Core\SnapDo.Core.csproj" />
@@ -14,6 +14,21 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <!-- The program is SnapDo.exe; code stays in the SnapDo.App namespace. -->
+    <AssemblyName>SnapDo</AssemblyName>
+    <RootNamespace>SnapDo.App</RootNamespace>
+    <ApplicationIcon>Assets\SnapDo.ico</ApplicationIcon>
+    <AssemblyTitle>SnapDo</AssemblyTitle>
+    <Description>Highlight text anywhere and turn it into a to-do.</Description>
+  </PropertyGroup>
+
+  <!-- Release packaging: one SnapDo.exe that runs without installing .NET. -->
+  <PropertyGroup Condition="'$(PublishSingleFile)' == 'true'">
+    <SelfContained>true</SelfContained>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 
 </Project>
