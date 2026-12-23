@@ -2,7 +2,7 @@
 
 Highlight text anywhere on Windows, press a hotkey, and it's on your to-do list.
 
-> **Status: v8.** Hotkey capture, instant save, clipboard fallback, source tracking with icons and filters, editing and deleting tasks, optional sync to Todoist, and one-click updates.
+> **Status: v9.** Hotkey capture, instant save, clipboard fallback, source tracking with icons and filters, editing and deleting tasks, optional two-way sync with Todoist, and one-click updates.
 
 ## How to use
 
@@ -40,12 +40,18 @@ In the task list, **Open** opens the page in your browser, or switches back to t
 
 How it behaves:
 
-- Open tasks are copied to Todoist; the first line becomes the Todoist task, the rest of the text and where it came from go in the description.
+- Open tasks are copied to Todoist; the first line becomes the Todoist task, the rest of the text and where it came from go in the description. A word like `@john` stays text; it does not turn into a Todoist label.
 - Captured tasks get a Todoist label for their source, such as `@slack`, `@clickup`, `@github` or `@browser`, so you can filter in Todoist too. Turn this off in Settings. Tasks typed into SnapDo get no label.
-- Ticking a task done (or undone) in SnapDo finishes (or reopens) it in Todoist. Finishing or deleting it in Todoist marks it done in SnapDo.
+- Changes go both ways:
+  - Finishing or reopening a task in either app does the same in the other.
+  - Editing a task's title or description in either app updates the other.
+  - Deleting a task in SnapDo deletes it in Todoist (SnapDo asks first). Deleting it in Todoist removes it from SnapDo.
+  - Tasks you add in Todoist, in the project SnapDo uses, appear in SnapDo. Only tasks added after you connect are brought in. Turn this off in Settings.
+- If the same task changes in both places between syncs, the SnapDo change wins. A task deleted in Todoist that you changed in SnapDo meanwhile is put back.
 - Tasks already done before you connect are not copied.
-- Editing a task in SnapDo updates its title and description in Todoist. Deleting it in SnapDo deletes it in Todoist too (SnapDo asks first). Changes made while offline or disconnected are sent at the next sync.
-- Sync runs a few seconds after each change, every 5 minutes, and on **Sync now** in the tray menu.
+- Changing the project in Settings offers to move your open tasks there too.
+- Changes made while offline or disconnected are sent at the next sync. A task is never created twice in Todoist, even if a reply gets lost on a bad connection.
+- Sync runs a few seconds after each change, every 5 minutes, and on **Sync now** in the tray menu. If Todoist says to slow down, SnapDo waits as long as Todoist asks (**Sync now** still works).
 - The token is stored encrypted with Windows DPAPI for your account only (`%AppData%\SnapDo\todoist.token`) and is only sent to Todoist.
 - Connecting a different Todoist account resets the links so tasks are not mixed between accounts.
 
@@ -134,4 +140,5 @@ The exe isn't code-signed yet, so Windows SmartScreen shows *"Windows protected 
 - **v6** — app icon, version number, local build script and GitHub releases ✅
 - **v7** — edit and delete tasks, synced to Todoist ✅
 - **v8** — built-in updater: checks GitHub Releases, one-click update and restart ✅
+- **v9** — two-way Todoist sync: changes made in Todoist come back, new Todoist tasks are imported, no duplicates on retry ✅
 - Later: ClickUp as a second sync provider (`ITaskSyncProvider`)

@@ -425,7 +425,7 @@ public partial class App : Application
             ShowSettings();
             return;
         }
-        await Sync.SyncNowAsync();
+        await Sync.SyncNowAsync(userAsked: true);
     }
 
     private void ShowMainWindow()

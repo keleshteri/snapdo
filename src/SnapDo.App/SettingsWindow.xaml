@@ -6,8 +6,9 @@
     <StackPanel Margin="20">
         <TextBlock Text="Todoist sync" FontSize="18" FontWeight="SemiBold" />
         <TextBlock Foreground="Gray" TextWrapping="Wrap" Margin="0,4,0,14">
-            Open tasks are copied to Todoist. Ticking a task in either place finishes it in both.
-            Your SnapDo list stays the main copy.
+            Open tasks are copied to Todoist, and changes go both ways: finishing, reopening, editing
+            and deleting in either place shows up in the other. If a task changes in both places
+            between syncs, the SnapDo change wins.
         </TextBlock>
 
         <!-- Not connected -->
@@ -39,6 +40,9 @@
             <CheckBox x:Name="SourceLabelsBox" Margin="0,12,0,0" Click="OnSourceLabelsClicked"
                       Content="Label tasks with where they came from (e.g. @slack, @clickup)"
                       ToolTip="Applies to tasks sent to Todoist from now on. Filter in Todoist with @slack." />
+            <CheckBox x:Name="ImportBox" Margin="0,8,0,0" Click="OnImportClicked"
+                      Content="Bring tasks I add in Todoist (in this project) into SnapDo"
+                      ToolTip="Only tasks added after you connect. Older Todoist tasks are left alone." />
             <DockPanel Margin="0,12,0,0">
                 <Button DockPanel.Dock="Right" Content="Sync now" Width="90" Click="OnSyncNowClicked" />
                 <TextBlock x:Name="SyncStatusText" VerticalAlignment="Center" Foreground="Gray" TextWrapping="Wrap" />

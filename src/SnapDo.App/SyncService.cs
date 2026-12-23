@@ -16,9 +16,16 @@ public sealed class SyncService : IDisposable
     public const string UserIdKey = "todoist.user_id";
     public const string UserNameKey = "todoist.user_name";
     public const string SourceLabelsKey = "todoist.source_labels";
+    public const string ImportKey = "todoist.import";
 
     /// <summary>Source labels in Todoist are on unless the user turned them off.</summary>
     public static bool SourceLabelsEnabled(TaskStore store) => store.GetSetting(SourceLabelsKey) != "0";
+
+    /// <summary>Bringing new Todoist tasks into SnapDo is on unless the user turned it off.</summary>
+    public static bool ImportEnabled(TaskStore store) => store.GetSetting(ImportKey) != "0";
+
+    /// <summary>When Todoist says to slow down without saying how long.</summary>
+    private static readonly TimeSpan DefaultRateLimitPause = TimeSpan.FromMinutes(15);
 
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan Debounce = TimeSpan.FromSeconds(3);
@@ -31,6 +38,7 @@ public sealed class SyncService : IDisposable
     private SyncEngine? _engine;
     private bool _running;
     private bool _again;
+    private DateTimeOffset _pausedUntil = DateTimeOffset.MinValue;
 
     public SyncService(TaskStore store, TokenStore tokens)
     {
@@ -71,7 +79,8 @@ public sealed class SyncService : IDisposable
         }
 
         _client = new TodoistClient(token, _store.GetSetting(ProjectIdKey), addSourceLabel: SourceLabelsEnabled(_store));
-        _engine = new SyncEngine(_store, _client);
+        _engine = new SyncEngine(_store, _client, new SyncOptions(ImportNew: ImportEnabled(_store)));
+        _pausedUntil = DateTimeOffset.MinValue;
         _intervalTimer.Start();
         SetStatus($"Todoist: connected{ProjectSuffix()}");
         RequestSync(immediate: true);
@@ -85,15 +94,21 @@ public sealed class SyncService : IDisposable
             return;
         }
         _debounceTimer.Stop();
-        _debounceTimer.Interval = immediate ? TimeSpan.FromMilliseconds(200) : Debounce;
+        var wait = _pausedUntil - DateTimeOffset.UtcNow;
+        _debounceTimer.Interval = wait > TimeSpan.Zero ? wait : immediate ? TimeSpan.FromMilliseconds(200) : Debounce;
         _debounceTimer.Start();
     }
 
-    public async Task SyncNowAsync()
+    /// <param name="userAsked">"Sync now" was clicked: run even while waiting out a rate limit.</param>
+    public async Task SyncNowAsync(bool userAsked = false)
     {
         if (_engine is null)
         {
             return;
+        }
+        if (!userAsked && DateTimeOffset.UtcNow < _pausedUntil)
+        {
+            return; // Todoist asked us to wait; the debounce timer runs when the pause ends.
         }
         if (_running)
         {
@@ -110,13 +125,21 @@ public sealed class SyncService : IDisposable
                 SetStatus("Todoist: syncing…");
                 var result = await _engine.RunOnceAsync();
                 Report(result);
-                if (result.CompletedFromRemote > 0 || result.Created > 0 || result.TaskErrors > 0)
+                if (result.ChangedLocalTasks || result.Created > 0 || result.Deleted > 0 || result.TaskErrors > 0)
                 {
                     TasksChanged?.Invoke(this, EventArgs.Empty);
                 }
                 if (result.Stopped?.Failure == SyncFailure.Unauthorized)
                 {
                     _intervalTimer.Stop(); // Wait for the user to reconnect.
+                    break;
+                }
+                if (result.Stopped is { Failure: SyncFailure.RateLimited } limited)
+                {
+                    var pause = limited.RetryAfter ?? DefaultRateLimitPause;
+                    _pausedUntil = DateTimeOffset.UtcNow + pause;
+                    Log.Info($"Todoist rate limit: waiting {pause.TotalSeconds:0} s");
+                    RequestSync();
                     break;
                 }
             }

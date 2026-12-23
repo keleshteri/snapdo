@@ -14,10 +14,13 @@ public enum SyncFailure
     Rejected,
 }
 
-public sealed class SyncException(SyncFailure failure, string message, Exception? inner = null)
+public sealed class SyncException(SyncFailure failure, string message, Exception? inner = null, TimeSpan? retryAfter = null)
     : Exception(message, inner)
 {
     public SyncFailure Failure { get; } = failure;
+
+    /// <summary>How long the service asked us to wait before trying again, if it said.</summary>
+    public TimeSpan? RetryAfter { get; } = retryAfter;
 
     /// <summary>True when the whole sync run should stop, not just this task.</summary>
     public bool StopsRun => Failure is SyncFailure.Unauthorized or SyncFailure.RateLimited or SyncFailure.Unavailable;

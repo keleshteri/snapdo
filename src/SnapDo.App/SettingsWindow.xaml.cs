@@ -69,6 +69,7 @@ public partial class SettingsWindow : Window
         var name = _store.GetSetting(SyncService.UserNameKey);
         AccountText.Text = string.IsNullOrEmpty(name) ? "Connected to Todoist ✓" : $"Connected as {name} ✓";
         SourceLabelsBox.IsChecked = SyncService.SourceLabelsEnabled(_store);
+        ImportBox.IsChecked = SyncService.ImportEnabled(_store);
         await LoadProjectsAsync();
     }
 
@@ -157,8 +158,30 @@ public partial class SettingsWindow : Window
         {
             return;
         }
-        _store.SetSetting(SyncService.ProjectIdKey, project.IsInbox ? null : project.Id);
+        var previousId = _store.GetSetting(SyncService.ProjectIdKey);
+        var newId = project.IsInbox ? null : project.Id;
+        if (previousId == newId)
+        {
+            return;
+        }
+        _store.SetSetting(SyncService.ProjectIdKey, newId);
         _store.SetSetting(SyncService.ProjectNameKey, project.IsInbox ? null : project.Name);
+
+        var open = _store.GetAll().Count(t => t is { IsDone: false, RemoteId: not null });
+        if (open > 0)
+        {
+            var answer = MessageBox.Show(this,
+                $"Also move your {open} open SnapDo task(s) in Todoist to \"{project.Name}\"?\n\nNo: only new tasks go there.",
+                "Move tasks?", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.Yes);
+            _store.SetSetting(SyncEngine.MovePendingKey, answer == MessageBoxResult.Yes ? "1" : null);
+        }
+        _sync.Reconfigure();
+    }
+
+    private void OnImportClicked(object sender, RoutedEventArgs e)
+    {
+        // Stored as "0" when off; on is the default, so the key is removed.
+        _store.SetSetting(SyncService.ImportKey, ImportBox.IsChecked == true ? null : "0");
         _sync.Reconfigure();
     }
 
@@ -169,7 +192,7 @@ public partial class SettingsWindow : Window
         _sync.Reconfigure();
     }
 
-    private async void OnSyncNowClicked(object sender, RoutedEventArgs e) => await _sync.SyncNowAsync();
+    private async void OnSyncNowClicked(object sender, RoutedEventArgs e) => await _sync.SyncNowAsync(userAsked: true);
 
     private void OnHyperlinkNavigate(object sender, RequestNavigateEventArgs e)
     {

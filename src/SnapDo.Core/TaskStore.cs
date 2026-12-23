@@ -9,7 +9,7 @@ namespace SnapDo.Core;
 /// </summary>
 public sealed class TaskStore
 {
-    public const int SchemaVersion = 4;
+    public const int SchemaVersion = 5;
 
     private readonly string _connectionString;
 
@@ -93,6 +93,17 @@ public sealed class TaskStore
                 """, tx);
             tx.Commit();
         }
+
+        if (version < 5)
+        {
+            // v5: two-way sync. create_key makes a retried create safe: the service ignores a repeat.
+            using var tx = conn.BeginTransaction();
+            Execute(conn, """
+                ALTER TABLE tasks ADD COLUMN create_key TEXT NULL;
+                PRAGMA user_version = 5;
+                """, tx);
+            tx.Commit();
+        }
     }
 
     public int GetSchemaVersion()
@@ -136,7 +147,7 @@ public sealed class TaskStore
         cmd.CommandText = """
             SELECT id, text, created_at, is_done, completed_at,
                    source_app, source_process, source_exe, source_title, source_url,
-                   remote_id, remote_done, sync_error, text_dirty
+                   remote_id, remote_done, sync_error, text_dirty, create_key
             FROM tasks
             WHERE is_deleted = 0
             ORDER BY is_done ASC, created_at DESC;
@@ -160,7 +171,8 @@ public sealed class TaskStore
                 NullableString(reader, 10),
                 reader.GetInt64(11) != 0,
                 NullableString(reader, 12),
-                reader.GetInt64(13) != 0));
+                reader.GetInt64(13) != 0,
+                NullableString(reader, 14)));
         }
         return items;
     }
@@ -172,7 +184,12 @@ public sealed class TaskStore
     {
         using var conn = Open();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "UPDATE tasks SET remote_id = $rid, remote_done = $rdone, sync_error = NULL WHERE id = $id;";
+        cmd.CommandText = """
+            UPDATE tasks
+            SET remote_id = $rid, remote_done = $rdone, sync_error = NULL,
+                create_key = CASE WHEN $rid IS NULL THEN create_key ELSE NULL END
+            WHERE id = $id;
+            """;
         cmd.Parameters.AddWithValue("$rid", (object?)remoteId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$rdone", remoteDone ? 1 : 0);
         cmd.Parameters.AddWithValue("$id", id);
@@ -199,7 +216,8 @@ public sealed class TaskStore
         using var tx = conn.BeginTransaction();
         Execute(conn, """
             DELETE FROM tasks WHERE is_deleted = 1;
-            UPDATE tasks SET remote_id = NULL, remote_done = 0, sync_error = NULL, text_dirty = 0;
+            UPDATE tasks SET remote_id = NULL, remote_done = 0, sync_error = NULL, text_dirty = 0, create_key = NULL;
+            DELETE FROM settings WHERE key LIKE 'sync.%';
             """, tx);
         tx.Commit();
     }
@@ -217,6 +235,57 @@ public sealed class TaskStore
             list.Add((reader.GetInt64(0), reader.GetString(1)));
         }
         return list;
+    }
+
+    /// <summary>
+    /// The key for creating this task online. It is kept until the create is confirmed, so a retry
+    /// after a lost reply sends the same key and the service doesn't make a second copy.
+    /// </summary>
+    public string EnsureCreateKey(long id)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE tasks SET create_key = $key WHERE id = $id AND create_key IS NULL;
+            SELECT create_key FROM tasks WHERE id = $id;
+            """;
+        cmd.Parameters.AddWithValue("$key", Guid.NewGuid().ToString());
+        cmd.Parameters.AddWithValue("$id", id);
+        return cmd.ExecuteScalar() as string ?? throw new InvalidOperationException($"Task {id} doesn't exist.");
+    }
+
+    /// <summary>Adds a task that was created in the online service, already linked to it.</summary>
+    public TaskItem AddFromRemote(string text, TaskSource? source, string remoteId)
+    {
+        var task = Add(text, source);
+        SetRemote(task.Id, remoteId, remoteDone: false);
+        return task with { RemoteId = remoteId };
+    }
+
+    /// <summary>
+    /// Takes a text change made in the online service. Skipped if the task was edited here since
+    /// the last sync: the local edit wins and is pushed instead.
+    /// </summary>
+    /// <returns>True if the text changed.</returns>
+    public bool ApplyRemoteText(long id, string text)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE tasks SET text = $text WHERE id = $id AND text_dirty = 0 AND is_deleted = 0 AND text <> $text;";
+        cmd.Parameters.AddWithValue("$text", text.Trim());
+        cmd.Parameters.AddWithValue("$id", id);
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
+    /// <summary>Removes a task for good, because it was deleted in the online service.</summary>
+    public void RemoveForGood(long id)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM tasks WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.ExecuteNonQuery();
     }
 
     /// <summary>Removes a deleted task for good, once its online copy is gone.</summary>

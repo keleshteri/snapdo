@@ -125,31 +125,22 @@ public class SourceTagTests
     // Todoist label
 
     [Fact]
-    public async Task Todoist_AddsSourceLabel_WhenEnabled()
+    public void Todoist_AddsSourceLabel_WhenEnabled()
     {
-        var handler = new RecordingHandler();
-        handler.Reply(HttpStatusCode.OK, """{"id":"1"}""");
-        using var client = new TodoistClient("tok", handler: handler, addSourceLabel: true);
+        using var client = new TodoistClient("tok", addSourceLabel: true);
 
-        await client.CreateTaskAsync(Task(1, Src("Edge", "msedge", "Fix | ClickUp - Microsoft Edge", "https://app.clickup.com/t/1")));
+        var labels = client.BuildLabels(Task(1, Src("Edge", "msedge", "Fix | ClickUp - Microsoft Edge", "https://app.clickup.com/t/1")));
 
-        using var json = JsonDocument.Parse(handler.Requests[0].Body!);
-        var labels = json.RootElement.GetProperty("labels").EnumerateArray().Select(e => e.GetString()).ToList();
         Assert.Equal(["clickup"], labels);
     }
 
     [Fact]
-    public async Task Todoist_NoLabel_WhenDisabledOrTypedByHand()
+    public void Todoist_NoLabel_WhenDisabledOrTypedByHand()
     {
-        var handler = new RecordingHandler();
-        handler.Reply(HttpStatusCode.OK, """{"id":"1"}""");
-        handler.Reply(HttpStatusCode.OK, """{"id":"2"}""");
-        using var off = new TodoistClient("tok", handler: handler);
-        using var on = new TodoistClient("tok", handler: handler, addSourceLabel: true);
+        using var off = new TodoistClient("tok");
+        using var on = new TodoistClient("tok", addSourceLabel: true);
 
-        await off.CreateTaskAsync(Task(1, Src("Slack", "slack")));
-        await on.CreateTaskAsync(Task(2, null));
-
-        Assert.All(handler.Requests, r => Assert.DoesNotContain("labels", r.Body));
+        Assert.Null(off.BuildLabels(Task(1, Src("Slack", "slack"))));
+        Assert.Null(on.BuildLabels(Task(2, null)));
     }
 }

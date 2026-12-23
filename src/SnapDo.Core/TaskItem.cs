@@ -5,6 +5,8 @@ namespace SnapDo.Core;
 /// <param name="RemoteDone">Done state the online copy had at the last sync.</param>
 /// <param name="SyncError">Last error syncing this task, or null.</param>
 /// <param name="TextDirty">The text was edited since it was last pushed to the online service.</param>
+/// <param name="CreateKey">Key of a create request that may have reached the online service without a reply.
+/// A retry sends the same key, so the service doesn't make a second copy.</param>
 public sealed record TaskItem(
     long Id,
     string Text,
@@ -15,4 +17,5 @@ public sealed record TaskItem(
     string? RemoteId = null,
     bool RemoteDone = false,
     string? SyncError = null,
-    bool TextDirty = false);
+    bool TextDirty = false,
+    string? CreateKey = null);
