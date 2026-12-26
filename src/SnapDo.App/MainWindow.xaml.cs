@@ -13,7 +13,7 @@ namespace SnapDo.App;
 public partial class MainWindow : Window
 {
     private readonly TaskStore _store;
-    private readonly string _hotkey;
+    private readonly Func<string> _hotkey;
     private readonly Action _showSettings;
     private readonly Action _showUpdate;
     private string? _filterKey;
@@ -22,7 +22,7 @@ public partial class MainWindow : Window
     /// <summary>When false, closing the window just hides it back to the tray.</summary>
     public bool AllowClose { get; set; }
 
-    public MainWindow(TaskStore store, string hotkey, Action showSettings, Action showUpdate)
+    public MainWindow(TaskStore store, Func<string> hotkey, Action showSettings, Action showUpdate)
     {
         _store = store;
         _hotkey = hotkey;
@@ -58,7 +58,7 @@ public partial class MainWindow : Window
 
         TaskList.ItemsSource = SourceFilter.Apply(tasks, _filterKey).Select(t => new TaskRow(t)).ToList();
         var open = tasks.Count(t => !t.IsDone);
-        StatusText.Text = $"Select text anywhere and press {_hotkey} to capture it.  ·  {open} open / {tasks.Count} total";
+        StatusText.Text = $"Select text anywhere and press {_hotkey()} to capture it.  ·  {open} open / {tasks.Count} total";
         ToolTip = AppPaths.DatabasePath;
     }
 

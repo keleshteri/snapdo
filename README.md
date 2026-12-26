@@ -2,12 +2,12 @@
 
 Highlight text anywhere on Windows, press a hotkey, and it's on your to-do list.
 
-> **Status: v9.** Hotkey capture, instant save, clipboard fallback, source tracking with icons and filters, editing and deleting tasks, and one-click updates. Everything stays on your PC; SnapDo only goes online to check for updates.
+> **Status: v10.** Hotkey capture, instant save, clipboard fallback, source tracking with icons and filters, editing and deleting tasks, your own hotkeys, start with Windows, and one-click updates. Everything stays on your PC; SnapDo only goes online to check for updates.
 
 ## How to use
 
 1. Select some text in any app (Slack, a browser, an email…).
-2. Press **Ctrl+Alt+T**.
+2. Press **Ctrl+Alt+T** (you can change it in Settings).
 3. A small popup opens with the text filled in. Edit it if you like, then press **Enter** to save
    (**Shift+Enter** adds a new line, **Esc** cancels).
 
@@ -18,6 +18,14 @@ Highlight text anywhere on Windows, press a hotkey, and it's on your to-do list.
 - If there is nothing to use, the popup opens empty so you can type a task.
 
 Open the task list by double-clicking the blue **S** tray icon. Tick tasks off. To change a task, click **✎** (or double-click it, or press **F2**). To remove one, click **🗑** (or select it and press **Delete**).
+
+### Settings
+
+Open **Settings…** from the tray menu or the **Settings** button in the task list.
+
+- **Start SnapDo when I sign in to Windows** — off until you turn it on. SnapDo then starts quietly in the tray at sign-in, ready for the hotkey. It's stored for your Windows account only, under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. If you move `SnapDo.exe`, the entry follows it the next time you start SnapDo.
+- **Hotkeys** — click a box and press a new shortcut, such as Ctrl+Shift+Space. A shortcut needs Ctrl, Alt or Win with a letter, digit, F-key or a few others; an F-key can also stand alone. If Windows or another app already uses the shortcut, SnapDo says so and keeps the old one. A shortcut that another app owns never reaches SnapDo, so if nothing appears when you press it, pick another. **Reset to defaults** goes back to Ctrl+Alt+T and Ctrl+Alt+Shift+T.
+- **Updates** — see below.
 
 ### Where tasks come from
 
@@ -118,3 +126,4 @@ The exe isn't code-signed yet, so Windows SmartScreen shows *"Windows protected 
 - **v7** — edit and delete tasks ✅
 - **v8** — built-in updater: checks GitHub Releases, one-click update and restart ✅
 - **v9** — Todoist sync removed: SnapDo is local-only. An older version's saved Todoist token is deleted on first start ✅
+- **v10** — start with Windows (optional) and your own hotkeys, set in Settings ✅

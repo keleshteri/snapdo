@@ -11,7 +11,8 @@ namespace SnapDo.App;
 
 /// <summary>
 /// Tray-first app: no main window at startup beyond a first-run hint, only a tray icon.
-/// Ctrl+Alt+T captures the selected text in any app and opens the quick-add popup.
+/// The add hotkey (Ctrl+Alt+T unless changed in Settings) captures the selected text in any app
+/// and opens the quick-add popup.
 /// </summary>
 public partial class App : Application
 {
@@ -35,11 +36,15 @@ public partial class App : Application
     public TaskStore Store { get; private set; } = null!;
     public UpdateService Updates { get; private set; } = null!;
 
+    /// <summary>Start with Windows; null when the exe path is unknown.</summary>
+    public StartupRegistration? StartWithWindows { get; private set; }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
         DispatcherUnhandledException += OnUnhandledException;
         var afterUpdate = e.Args.Contains(AfterUpdateArgument);
+        var atSignIn = e.Args.Contains(StartupRegistration.StartupArgument);
 
         _singleInstance = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out var isFirstInstance);
         if (!isFirstInstance && afterUpdate)
@@ -72,7 +77,13 @@ public partial class App : Application
         RegisterHotkeys();
 
         RemoveOldTodoistToken();
-        Log.Info($"SnapDo {AppInfo.Version} started" + (afterUpdate ? " (just updated)" : string.Empty));
+        StartWithWindows = StartupService.ForThisExe();
+        if (StartWithWindows?.Repair() == true)
+        {
+            Log.Info("Start with Windows now points at this copy of SnapDo");
+        }
+        Log.Info($"SnapDo {AppInfo.Version} started"
+                 + (afterUpdate ? " (just updated)" : string.Empty) + (atSignIn ? " (at sign-in)" : string.Empty));
 
         Updates = new UpdateService(Store);
         Updates.UpdateFound += OnUpdateFound;
@@ -86,7 +97,10 @@ public partial class App : Application
         };
         Updates.Start();
 
-        ShowMainWindow();
+        if (!atSignIn)
+        {
+            ShowMainWindow(); // At sign-in SnapDo waits quietly in the tray.
+        }
         if (afterUpdate)
         {
             ShowNotification($"SnapDo updated to {AppInfo.Version} ✓", "Your tasks and settings are kept.", NotificationIcon.Info);
@@ -204,36 +218,104 @@ public partial class App : Application
         base.OnExit(e);
     }
 
+    public HotkeyGesture AddHotkey => HotkeyGesture.Load(Store, HotkeyGesture.AddSettingKey, HotkeyGesture.DefaultAdd);
+
+    public HotkeyGesture SaveHotkey => HotkeyGesture.Load(Store, HotkeyGesture.SaveSettingKey, HotkeyGesture.DefaultSave);
+
+    /// <summary>Registers the saved hotkeys; a notification says if one is taken by another app.</summary>
     private void RegisterHotkeys()
     {
-        _hotkey = TryRegisterHotkey(NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT, "Ctrl+Alt+T", OnHotkeyPressed);
-        _quickSaveHotkey = TryRegisterHotkey(
-            NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT | NativeMethods.MOD_SHIFT, "Ctrl+Alt+Shift+T", OnQuickSaveHotkeyPressed);
-
-        if (_hotkey is not null)
+        var errors = new List<string>();
+        _hotkey = TryRegisterHotkey(AddHotkey, OnHotkeyPressed, errors);
+        _quickSaveHotkey = TryRegisterHotkey(SaveHotkey, OnQuickSaveHotkeyPressed, errors);
+        if (errors.Count > 0)
         {
-            _trayIcon!.ToolTipText = _quickSaveHotkey is null
-                ? $"SnapDo – select text, press {_hotkey.DisplayName}"
-                : $"SnapDo – {_hotkey.DisplayName}: add · {_quickSaveHotkey.DisplayName}: save instantly";
-            if (_trayIcon.ContextMenu?.Items[0] is System.Windows.Controls.MenuItem quickAdd)
-            {
-                quickAdd.InputGestureText = _hotkey.DisplayName;
-            }
+            ShowNotification("SnapDo", string.Join("\n", errors) + "\nChoose another in Settings.", NotificationIcon.Warning);
+        }
+        HotkeysChanged();
+    }
+
+    private void UnregisterHotkeys()
+    {
+        _hotkey?.Dispose();
+        _quickSaveHotkey?.Dispose();
+        _hotkey = null;
+        _quickSaveHotkey = null;
+    }
+
+    /// <summary>Lets Settings record a shortcut that is in use as a hotkey right now.</summary>
+    public void SuspendHotkeys() => UnregisterHotkeys();
+
+    public void ResumeHotkeys()
+    {
+        if (_hotkey is null && _quickSaveHotkey is null)
+        {
+            RegisterHotkeys();
         }
     }
 
-    private GlobalHotkey? TryRegisterHotkey(uint modifiers, string displayName, EventHandler onPressed)
+    /// <summary>Switches to new hotkeys and saves them. If either can't be registered, the old ones stay.</summary>
+    /// <returns>Null on success, or what went wrong.</returns>
+    public string? ChangeHotkeys(HotkeyGesture add, HotkeyGesture save)
+    {
+        if ((add.Problem ?? save.Problem) is { } problem)
+        {
+            return problem;
+        }
+        if (add == save)
+        {
+            return "The two shortcuts must be different.";
+        }
+
+        UnregisterHotkeys();
+        var errors = new List<string>();
+        var newAdd = TryRegisterHotkey(add, OnHotkeyPressed, errors);
+        var newSave = TryRegisterHotkey(save, OnQuickSaveHotkeyPressed, errors);
+        if (errors.Count > 0)
+        {
+            newAdd?.Dispose();
+            newSave?.Dispose();
+            RegisterHotkeys(); // back to the saved ones
+            return string.Join("\n", errors);
+        }
+
+        _hotkey = newAdd;
+        _quickSaveHotkey = newSave;
+        Store.SetSetting(HotkeyGesture.AddSettingKey, add == HotkeyGesture.DefaultAdd ? null : add.ToString());
+        Store.SetSetting(HotkeyGesture.SaveSettingKey, save == HotkeyGesture.DefaultSave ? null : save.ToString());
+        Log.Info($"Hotkeys changed to {add} and {save}");
+        HotkeysChanged();
+        return null;
+    }
+
+    private void HotkeysChanged()
+    {
+        _trayIcon!.ToolTipText = (_hotkey, _quickSaveHotkey) switch
+        {
+            ({ } add, { } save) => $"SnapDo – {add.DisplayName}: add · {save.DisplayName}: save instantly",
+            ({ } add, null) => $"SnapDo – select text, press {add.DisplayName}",
+            (null, { } save) => $"SnapDo – select text, press {save.DisplayName} to save it",
+            _ => "SnapDo – no hotkey (choose one in Settings)",
+        };
+        if (_trayIcon.ContextMenu?.Items[0] is System.Windows.Controls.MenuItem quickAdd)
+        {
+            quickAdd.InputGestureText = _hotkey?.DisplayName ?? string.Empty;
+        }
+        _mainWindow?.Refresh();
+    }
+
+    private static GlobalHotkey? TryRegisterHotkey(HotkeyGesture gesture, EventHandler onPressed, List<string> errors)
     {
         try
         {
-            var hotkey = new GlobalHotkey(modifiers, 'T', displayName);
+            var hotkey = new GlobalHotkey((uint)gesture.Modifiers, gesture.Key, gesture.ToString());
             hotkey.Pressed += onPressed;
             return hotkey;
         }
         catch (InvalidOperationException ex)
         {
             Log.Error("Hotkey registration failed", ex);
-            _trayIcon!.ShowNotification("SnapDo", ex.Message, NotificationIcon.Warning);
+            errors.Add(ex.Message);
             return null;
         }
     }
@@ -249,7 +331,7 @@ public partial class App : Application
     /// <summary>What a hotkey press captured: the text to use, a note for the popup, and the source.</summary>
     private sealed record CaptureOutcome(CaptureChoice Choice, string? Note, TaskSource? Source);
 
-    /// <summary>Ctrl+Alt+T: capture, then open the quick-add popup.</summary>
+    /// <summary>The add hotkey: capture, then open the quick-add popup.</summary>
     private async void OnHotkeyPressed(object? sender, EventArgs e)
     {
         if (!BeginCapture())
@@ -267,7 +349,7 @@ public partial class App : Application
         }
     }
 
-    /// <summary>Ctrl+Alt+Shift+T: capture and save immediately, with a notification. Falls back to the popup if there's no text.</summary>
+    /// <summary>The save hotkey: capture and save immediately, with a notification. Falls back to the popup if there's no text.</summary>
     private async void OnQuickSaveHotkeyPressed(object? sender, EventArgs e)
     {
         if (!BeginCapture())
@@ -420,7 +502,7 @@ public partial class App : Application
     {
         if (_settings is null)
         {
-            _settings = new SettingsWindow(Updates, CheckForUpdatesInteractiveAsync);
+            _settings = new SettingsWindow(this, CheckForUpdatesInteractiveAsync);
             _settings.Closed += (_, _) => _settings = null;
             _settings.Show();
         }
@@ -433,7 +515,7 @@ public partial class App : Application
     {
         if (_mainWindow is null)
         {
-            _mainWindow = new MainWindow(Store, HotkeyDescription, ShowSettings, () =>
+            _mainWindow = new MainWindow(Store, () => HotkeyDescription, ShowSettings, () =>
             {
                 if (Updates.Available is { } update)
                 {
