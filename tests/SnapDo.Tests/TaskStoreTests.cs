@@ -80,22 +80,6 @@ public sealed class TaskStoreTests : IDisposable
         Assert.Equal("new text", item.Text);
         Assert.Equal(t.CreatedAt, item.CreatedAt);
         Assert.Equal("Slack", item.Source?.AppName);
-        Assert.False(item.TextDirty); // never synced, nothing to push
-    }
-
-    [Fact]
-    public void UpdateText_OnSyncedTask_MarksDirty_UntilThatTextIsPushed()
-    {
-        var t = _store.Add("old");
-        _store.SetRemote(t.Id, "r1", remoteDone: false);
-
-        _store.UpdateText(t.Id, "first edit");
-        _store.UpdateText(t.Id, "second edit");
-        _store.MarkTextSynced(t.Id, "first edit"); // a sync that pushed the older text
-        Assert.True(Assert.Single(_store.GetAll()).TextDirty);
-
-        _store.MarkTextSynced(t.Id, "second edit");
-        Assert.False(Assert.Single(_store.GetAll()).TextDirty);
     }
 
     [Fact]
@@ -107,19 +91,15 @@ public sealed class TaskStoreTests : IDisposable
     }
 
     [Fact]
-    public void Delete_SyncedTask_HidesIt_UntilPurged()
+    public void Delete_RemovesTheTask_ForGood()
     {
         var t = _store.Add("a");
-        _store.SetRemote(t.Id, "r1", remoteDone: false);
+        var keep = _store.Add("b");
 
         Assert.True(_store.Delete(t.Id));
         Assert.False(_store.Delete(t.Id));
-        Assert.Empty(_store.GetAll());
-        Assert.False(_store.UpdateText(t.Id, "b"));
-        Assert.Equal((t.Id, "r1"), Assert.Single(_store.GetPendingDeletes()));
-
-        _store.Purge(t.Id);
-        Assert.Empty(_store.GetPendingDeletes());
+        Assert.False(_store.UpdateText(t.Id, "x"));
+        Assert.Equal(keep.Id, Assert.Single(_store.GetAll()).Id);
     }
 
     [Fact]

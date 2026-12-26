@@ -5,11 +5,13 @@ namespace SnapDo.Core;
 
 /// <summary>
 /// SQLite-backed storage for tasks. The schema version is tracked with
-/// PRAGMA user_version so later versions (source app / URL, sync) can migrate.
+/// PRAGMA user_version so later versions can migrate.
+/// The remote_*, sync_error, text_dirty and is_deleted columns are left from the Todoist sync
+/// (v3–v8, removed in v9). They are no longer read; SQLite columns are kept rather than rebuilding the table.
 /// </summary>
 public sealed class TaskStore
 {
-    public const int SchemaVersion = 4;
+    public const int SchemaVersion = 6;
 
     private readonly string _connectionString;
 
@@ -93,6 +95,21 @@ public sealed class TaskStore
                 """, tx);
             tx.Commit();
         }
+
+        if (version < 6)
+        {
+            // v6: Todoist sync removed. Tasks deleted here but still waiting for their Todoist copy
+            // to be deleted are removed for good, and the sync settings go. (5 was used by an
+            // unreleased two-way sync build; its create_key column is left unused, like the others.)
+            using var tx = conn.BeginTransaction();
+            Execute(conn, """
+                DELETE FROM tasks WHERE is_deleted = 1;
+                UPDATE tasks SET remote_id = NULL, remote_done = 0, sync_error = NULL, text_dirty = 0;
+                DELETE FROM settings WHERE key LIKE 'todoist.%' OR key LIKE 'sync.%';
+                PRAGMA user_version = 6;
+                """, tx);
+            tx.Commit();
+        }
     }
 
     public int GetSchemaVersion()
@@ -135,10 +152,8 @@ public sealed class TaskStore
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT id, text, created_at, is_done, completed_at,
-                   source_app, source_process, source_exe, source_title, source_url,
-                   remote_id, remote_done, sync_error, text_dirty
+                   source_app, source_process, source_exe, source_title, source_url
             FROM tasks
-            WHERE is_deleted = 0
             ORDER BY is_done ASC, created_at DESC;
             """;
 
@@ -156,91 +171,9 @@ public sealed class TaskStore
                 DateTimeOffset.Parse(reader.GetString(2), CultureInfo.InvariantCulture),
                 reader.GetInt64(3) != 0,
                 reader.IsDBNull(4) ? null : DateTimeOffset.Parse(reader.GetString(4), CultureInfo.InvariantCulture),
-                source.IsEmpty ? null : source,
-                NullableString(reader, 10),
-                reader.GetInt64(11) != 0,
-                NullableString(reader, 12),
-                reader.GetInt64(13) != 0));
+                source.IsEmpty ? null : source));
         }
         return items;
-    }
-
-    // ---- Sync bookkeeping -------------------------------------------------
-
-    /// <summary>Links a task to its copy in the online service and records that copy's done state.</summary>
-    public void SetRemote(long id, string? remoteId, bool remoteDone)
-    {
-        using var conn = Open();
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = "UPDATE tasks SET remote_id = $rid, remote_done = $rdone, sync_error = NULL WHERE id = $id;";
-        cmd.Parameters.AddWithValue("$rid", (object?)remoteId ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$rdone", remoteDone ? 1 : 0);
-        cmd.Parameters.AddWithValue("$id", id);
-        cmd.ExecuteNonQuery();
-    }
-
-    public void SetSyncError(long id, string? error)
-    {
-        using var conn = Open();
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = "UPDATE tasks SET sync_error = $err WHERE id = $id;";
-        cmd.Parameters.AddWithValue("$err", (object?)error ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$id", id);
-        cmd.ExecuteNonQuery();
-    }
-
-    /// <summary>
-    /// Forgets every link to the online service (tasks stay there). Used when switching accounts.
-    /// Tasks deleted here that were still waiting for their online copy to be deleted are dropped for good.
-    /// </summary>
-    public void UnlinkAll()
-    {
-        using var conn = Open();
-        using var tx = conn.BeginTransaction();
-        Execute(conn, """
-            DELETE FROM tasks WHERE is_deleted = 1;
-            UPDATE tasks SET remote_id = NULL, remote_done = 0, sync_error = NULL, text_dirty = 0;
-            """, tx);
-        tx.Commit();
-    }
-
-    /// <summary>Tasks deleted here whose online copy still has to be deleted.</summary>
-    public IReadOnlyList<(long Id, string RemoteId)> GetPendingDeletes()
-    {
-        using var conn = Open();
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT id, remote_id FROM tasks WHERE is_deleted = 1 AND remote_id IS NOT NULL;";
-        var list = new List<(long, string)>();
-        using var reader = cmd.ExecuteReader();
-        while (reader.Read())
-        {
-            list.Add((reader.GetInt64(0), reader.GetString(1)));
-        }
-        return list;
-    }
-
-    /// <summary>Removes a deleted task for good, once its online copy is gone.</summary>
-    public void Purge(long id)
-    {
-        using var conn = Open();
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = "DELETE FROM tasks WHERE id = $id AND is_deleted = 1;";
-        cmd.Parameters.AddWithValue("$id", id);
-        cmd.ExecuteNonQuery();
-    }
-
-    /// <summary>
-    /// Records that the online copy now has <paramref name="pushedText"/>. If the text was
-    /// edited again meanwhile, the task stays marked so the newer edit is pushed next time.
-    /// </summary>
-    public void MarkTextSynced(long id, string pushedText)
-    {
-        using var conn = Open();
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = "UPDATE tasks SET text_dirty = 0 WHERE id = $id AND text = $text;";
-        cmd.Parameters.AddWithValue("$id", id);
-        cmd.Parameters.AddWithValue("$text", pushedText);
-        cmd.ExecuteNonQuery();
     }
 
     // ---- Settings ---------------------------------------------------------
@@ -284,37 +217,26 @@ public sealed class TaskStore
         cmd.ExecuteNonQuery();
     }
 
-    /// <summary>Changes a task's text. A synced task is marked so the change is pushed online.</summary>
+    /// <summary>Changes a task's text.</summary>
     /// <returns>True if the task exists.</returns>
     public bool UpdateText(long id, string text)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         using var conn = Open();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            UPDATE tasks
-            SET text_dirty = CASE WHEN remote_id IS NULL THEN 0 WHEN text = $text THEN text_dirty ELSE 1 END,
-                text = $text
-            WHERE id = $id AND is_deleted = 0;
-            """;
+        cmd.CommandText = "UPDATE tasks SET text = $text WHERE id = $id;";
         cmd.Parameters.AddWithValue("$text", text.Trim());
         cmd.Parameters.AddWithValue("$id", id);
         return cmd.ExecuteNonQuery() > 0;
     }
 
-    /// <summary>
-    /// Deletes a task. One linked to the online service is only hidden until sync deletes
-    /// the online copy too; any other task is removed straight away.
-    /// </summary>
+    /// <summary>Deletes a task for good.</summary>
     /// <returns>True if a task was deleted.</returns>
     public bool Delete(long id)
     {
         using var conn = Open();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            UPDATE tasks SET is_deleted = 1 WHERE id = $id AND is_deleted = 0 AND remote_id IS NOT NULL;
-            DELETE FROM tasks WHERE id = $id AND remote_id IS NULL;
-            """;
+        cmd.CommandText = "DELETE FROM tasks WHERE id = $id;";
         cmd.Parameters.AddWithValue("$id", id);
         return cmd.ExecuteNonQuery() > 0;
     }

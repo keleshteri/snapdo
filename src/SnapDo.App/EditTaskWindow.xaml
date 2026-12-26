@@ -10,8 +10,6 @@
                  FontSize="14" Padding="6,4" MinHeight="34" MaxHeight="260"
                  AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                  PreviewKeyDown="OnTaskTextPreviewKeyDown" />
-        <TextBlock x:Name="SyncNote" Foreground="Gray" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"
-                   Visibility="Collapsed" Text="The change is also saved to Todoist." />
         <DockPanel Margin="0,10,0,0" LastChildFill="False">
             <TextBlock DockPanel.Dock="Left" Foreground="Gray" FontSize="11" VerticalAlignment="Center"
                        Text="Enter to save  ·  Shift+Enter for a new line  ·  Esc to cancel" />

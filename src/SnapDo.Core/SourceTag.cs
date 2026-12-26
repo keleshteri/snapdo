@@ -5,7 +5,7 @@ namespace SnapDo.Core;
 
 /// <summary>
 /// Short, stable name for where a task came from, e.g. "slack" / "Slack" or "clickup" / "ClickUp".
-/// Used to filter the task list and as the Todoist label. Web apps opened in a browser
+/// Used to filter the task list and pick the icon. Web apps opened in a browser
 /// count as the web app (ClickUp in Edge is "clickup"), other web pages are "browser".
 /// </summary>
 public sealed record SourceTag(string Key, string DisplayName)
@@ -124,7 +124,7 @@ public sealed record SourceTag(string Key, string DisplayName)
         return null;
     }
 
-    /// <summary>Lowercase letters, digits and dashes only, so it is a valid, readable Todoist label.</summary>
+    /// <summary>Lowercase letters, digits and dashes only, so it is a short, readable key.</summary>
     public static string ToKey(string text)
     {
         var sb = new StringBuilder();
