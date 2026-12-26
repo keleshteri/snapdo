@@ -53,8 +53,41 @@ public sealed class TaskStoreMigrationTests : IDisposable
 
         // Editing and deleting (v4) work on old tasks too.
         Assert.True(store.UpdateText(old.Id, "old task, edited"));
-        Assert.False(store.GetAll().First(t => t.Id == old.Id).TextDirty);
         Assert.True(store.Delete(old.Id));
         Assert.Equal("new task", Assert.Single(store.GetAll()).Text);
+    }
+
+    [Fact]
+    public void V4DatabaseWithTodoistSync_IsCleanedUp_KeepingTasks()
+    {
+        // Build a v4 database with synced tasks, one deleted locally and waiting for Todoist.
+        new TaskStore(_dbPath).Initialize();
+        using (var conn = new SqliteConnection($"Data Source={_dbPath};Pooling=False"))
+        {
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                INSERT INTO tasks (text, created_at, remote_id, remote_done, sync_error, text_dirty)
+                    VALUES ('synced', '2026-12-01T10:00:00.0000000+00:00', 'r1', 0, 'oops', 1);
+                INSERT INTO tasks (text, created_at, remote_id, is_deleted)
+                    VALUES ('deleted, waiting for Todoist', '2026-12-01T11:00:00.0000000+00:00', 'r2', 1);
+                INSERT INTO settings (key, value) VALUES ('todoist.project_id', 'p1'), ('updates.auto_check', '0');
+                PRAGMA user_version = 4;
+                """;
+            cmd.ExecuteNonQuery();
+        }
+
+        var store = new TaskStore(_dbPath);
+        store.Initialize();
+
+        Assert.Equal(TaskStore.SchemaVersion, store.GetSchemaVersion());
+        Assert.Equal("synced", Assert.Single(store.GetAll()).Text);
+        Assert.Null(store.GetSetting("todoist.project_id"));
+        Assert.Equal("0", store.GetSetting("updates.auto_check"));
+        using var check = new SqliteConnection($"Data Source={_dbPath};Pooling=False");
+        check.Open();
+        using var count = check.CreateCommand();
+        count.CommandText = "SELECT COUNT(*) FROM tasks WHERE remote_id IS NOT NULL OR sync_error IS NOT NULL OR is_deleted = 1;";
+        Assert.Equal(0L, (long)count.ExecuteScalar()!);
     }
 }

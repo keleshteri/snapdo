@@ -1,7 +1,4 @@
-using System.Net;
-using System.Text.Json;
 using SnapDo.Core;
-using SnapDo.Core.Sync.Todoist;
 
 namespace SnapDo.Tests;
 
@@ -121,35 +118,4 @@ public class SourceTagTests
     [Fact]
     public void FilterOptions_EmptyList() =>
         Assert.Equal("All sources (0)", Assert.Single(SourceFilter.Options([])).Label);
-
-    // Todoist label
-
-    [Fact]
-    public async Task Todoist_AddsSourceLabel_WhenEnabled()
-    {
-        var handler = new RecordingHandler();
-        handler.Reply(HttpStatusCode.OK, """{"id":"1"}""");
-        using var client = new TodoistClient("tok", handler: handler, addSourceLabel: true);
-
-        await client.CreateTaskAsync(Task(1, Src("Edge", "msedge", "Fix | ClickUp - Microsoft Edge", "https://app.clickup.com/t/1")));
-
-        using var json = JsonDocument.Parse(handler.Requests[0].Body!);
-        var labels = json.RootElement.GetProperty("labels").EnumerateArray().Select(e => e.GetString()).ToList();
-        Assert.Equal(["clickup"], labels);
-    }
-
-    [Fact]
-    public async Task Todoist_NoLabel_WhenDisabledOrTypedByHand()
-    {
-        var handler = new RecordingHandler();
-        handler.Reply(HttpStatusCode.OK, """{"id":"1"}""");
-        handler.Reply(HttpStatusCode.OK, """{"id":"2"}""");
-        using var off = new TodoistClient("tok", handler: handler);
-        using var on = new TodoistClient("tok", handler: handler, addSourceLabel: true);
-
-        await off.CreateTaskAsync(Task(1, Src("Slack", "slack")));
-        await on.CreateTaskAsync(Task(2, null));
-
-        Assert.All(handler.Requests, r => Assert.DoesNotContain("labels", r.Body));
-    }
 }

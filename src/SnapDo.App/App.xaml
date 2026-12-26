@@ -14,7 +14,6 @@
                 <ContextMenu>
                     <MenuItem x:Name="QuickAddMenuItem" Header="Quick add…" Click="OnQuickAddClicked" />
                     <MenuItem Header="Open SnapDo" Click="OnOpenClicked" FontWeight="Bold" />
-                    <MenuItem Header="Sync now" Click="OnSyncNowClicked" />
                     <MenuItem Header="Settings…" Click="OnSettingsClicked" />
                     <MenuItem x:Name="UpdateMenuItem" Header="Check for updates…" Click="OnUpdateMenuClicked" />
                     <Separator />

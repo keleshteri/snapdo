@@ -10,7 +10,6 @@
                 <TextBlock Text="SnapDo" FontSize="22" FontWeight="SemiBold" />
             </DockPanel>
             <TextBlock x:Name="StatusText" Foreground="Gray" TextWrapping="Wrap" Margin="0,4,0,0" />
-            <TextBlock x:Name="SyncStatusText" Foreground="Gray" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0" />
             <Border x:Name="UpdateBanner" Visibility="Collapsed" Margin="0,8,0,0" Padding="10,6"
                     CornerRadius="6" Background="#EEF2FF" BorderBrush="#C7D2FE" BorderThickness="1">
                 <DockPanel>
@@ -68,8 +67,6 @@
                             <StackPanel>
                                 <TextBlock Text="{Binding Text}" TextWrapping="Wrap"
                                            MaxHeight="60" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Text="{Binding SyncWarning}" Foreground="#CF222E" FontSize="11"
-                                           ToolTip="{Binding SyncError}" Visibility="{Binding SyncWarningVisibility}" />
                                 <TextBlock Text="{Binding SourceLabel}" Foreground="Gray" FontSize="11"
                                            Margin="0,1,0,0" TextTrimming="CharacterEllipsis"
                                            Visibility="{Binding SourceVisibility}" />

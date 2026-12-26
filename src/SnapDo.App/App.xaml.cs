@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using H.NotifyIcon;
@@ -5,7 +6,6 @@ using H.NotifyIcon.Core;
 using SnapDo.App.Capture;
 using SnapDo.App.Interop;
 using SnapDo.Core;
-using SnapDo.Core.Sync;
 
 namespace SnapDo.App;
 
@@ -33,8 +33,6 @@ public partial class App : Application
     private const string AfterUpdateArgument = "--after-update";
 
     public TaskStore Store { get; private set; } = null!;
-    public TokenStore Tokens { get; } = TokenStore.ForTodoist();
-    public SyncService Sync { get; private set; } = null!;
     public UpdateService Updates { get; private set; } = null!;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -73,9 +71,7 @@ public partial class App : Application
         _clipboard = new ClipboardWatcher();
         RegisterHotkeys();
 
-        Sync = new SyncService(Store, Tokens);
-        Sync.TasksChanged += (_, _) => RefreshMainWindowIfVisible();
-        Sync.Reconfigure();
+        RemoveOldTodoistToken();
         Log.Info($"SnapDo {AppInfo.Version} started" + (afterUpdate ? " (just updated)" : string.Empty));
 
         Updates = new UpdateService(Store);
@@ -179,10 +175,27 @@ public partial class App : Application
         OnExitClicked(this, new RoutedEventArgs());
     }
 
+    /// <summary>Todoist sync was removed in v9: delete the encrypted API token an older version saved.</summary>
+    private static void RemoveOldTodoistToken()
+    {
+        var path = Path.Combine(AppPaths.DataDirectory, "todoist.token");
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+                Log.Info("Removed the Todoist token left by an older version");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Error("Couldn't remove the old Todoist token", ex);
+        }
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         Updates?.Dispose();
-        Sync?.Dispose();
         _hotkey?.Dispose();
         _quickSaveHotkey?.Dispose();
         _clipboard?.Dispose();
@@ -273,7 +286,6 @@ public partial class App : Application
 
             var item = Store.Add(text, outcome.Source);
             RefreshMainWindowIfVisible();
-            Sync.RequestSync();
 
             var title = outcome.Choice.Origin == CaptureOrigin.RecentClipboard
                 ? "Saved to SnapDo ✓ (from what you copied)"
@@ -391,7 +403,6 @@ public partial class App : Application
         _quickAdd.TaskAdded += (_, _) =>
         {
             RefreshMainWindowIfVisible();
-            Sync.RequestSync();
         };
         _quickAdd.Closed += (_, _) => _quickAdd = null;
         _quickAdd.Show();
@@ -409,7 +420,7 @@ public partial class App : Application
     {
         if (_settings is null)
         {
-            _settings = new SettingsWindow(Store, Tokens, Sync, Updates, CheckForUpdatesInteractiveAsync);
+            _settings = new SettingsWindow(Updates, CheckForUpdatesInteractiveAsync);
             _settings.Closed += (_, _) => _settings = null;
             _settings.Show();
         }
@@ -418,21 +429,11 @@ public partial class App : Application
 
     private void OnSettingsClicked(object sender, RoutedEventArgs e) => ShowSettings();
 
-    private async void OnSyncNowClicked(object sender, RoutedEventArgs e)
-    {
-        if (!Sync.IsConnected)
-        {
-            ShowSettings();
-            return;
-        }
-        await Sync.SyncNowAsync();
-    }
-
     private void ShowMainWindow()
     {
         if (_mainWindow is null)
         {
-            _mainWindow = new MainWindow(Store, HotkeyDescription, Sync, ShowSettings, () =>
+            _mainWindow = new MainWindow(Store, HotkeyDescription, ShowSettings, () =>
             {
                 if (Updates.Available is { } update)
                 {

@@ -10,14 +10,13 @@ public partial class EditTaskWindow : Window
     private readonly TaskStore _store;
     private readonly TaskItem _task;
 
-    public EditTaskWindow(TaskStore store, TaskItem task, bool syncsOnline)
+    public EditTaskWindow(TaskStore store, TaskItem task)
     {
         _store = store;
         _task = task;
         InitializeComponent();
 
         TaskTextBox.Text = task.Text;
-        SyncNote.Visibility = syncsOnline && task.RemoteId is not null ? Visibility.Visible : Visibility.Collapsed;
         Loaded += (_, _) =>
         {
             TaskTextBox.Focus();

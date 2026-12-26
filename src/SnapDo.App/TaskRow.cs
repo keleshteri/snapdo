@@ -42,9 +42,5 @@ public sealed class TaskRow
     public Visibility OpenVisibility => SourceOpener.CanOpen(Item.Source) ? Visibility.Visible : Visibility.Collapsed;
     public string? OpenToolTip => Item.Source is null ? null : SourceOpener.Describe(Item.Source);
 
-    public string? SyncError => Item.SyncError;
-    public string SyncWarning => "⚠ Not synced to Todoist (hover for details)";
-    public Visibility SyncWarningVisibility => Item.SyncError is null ? Visibility.Collapsed : Visibility.Visible;
-
     public override string ToString() => Text;
 }

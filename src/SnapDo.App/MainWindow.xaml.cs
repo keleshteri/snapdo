@@ -14,7 +14,6 @@ public partial class MainWindow : Window
 {
     private readonly TaskStore _store;
     private readonly string _hotkey;
-    private readonly SyncService _sync;
     private readonly Action _showSettings;
     private readonly Action _showUpdate;
     private string? _filterKey;
@@ -23,18 +22,14 @@ public partial class MainWindow : Window
     /// <summary>When false, closing the window just hides it back to the tray.</summary>
     public bool AllowClose { get; set; }
 
-    public MainWindow(TaskStore store, string hotkey, SyncService sync, Action showSettings, Action showUpdate)
+    public MainWindow(TaskStore store, string hotkey, Action showSettings, Action showUpdate)
     {
         _store = store;
         _hotkey = hotkey;
-        _sync = sync;
         _showSettings = showSettings;
         _showUpdate = showUpdate;
         InitializeComponent();
         Title = $"SnapDo {AppInfo.Version}";
-
-        SyncStatusText.Text = _sync.Status;
-        _sync.StatusChanged += (_, _) => SyncStatusText.Text = _sync.Status;
     }
 
     private void OnSettingsClicked(object sender, RoutedEventArgs e) => _showSettings();
@@ -86,7 +81,6 @@ public partial class MainWindow : Window
         _store.Add(NewTaskText.Text);
         NewTaskText.Clear();
         Refresh();
-        _sync.RequestSync();
     }
 
     private void OnTaskToggled(object sender, RoutedEventArgs e)
@@ -95,7 +89,6 @@ public partial class MainWindow : Window
         {
             _store.SetDone(id, box.IsChecked == true);
             Refresh();
-            _sync.RequestSync();
         }
     }
 
@@ -162,20 +155,16 @@ public partial class MainWindow : Window
 
     private void EditTask(TaskRow row)
     {
-        var dialog = new EditTaskWindow(_store, row.Item, _sync.IsConnected) { Owner = this };
+        var dialog = new EditTaskWindow(_store, row.Item) { Owner = this };
         if (dialog.ShowDialog() == true)
         {
             Refresh();
-            _sync.RequestSync();
         }
     }
 
     private void DeleteTask(TaskRow row)
     {
-        var alsoTodoist = _sync.IsConnected && row.Item.RemoteId is not null
-            ? "\n\nIt is also deleted from Todoist."
-            : string.Empty;
-        var answer = MessageBox.Show(this, $"Delete this task?\n\n{TaskText.Preview(row.Text, 120)}{alsoTodoist}",
+        var answer = MessageBox.Show(this, $"Delete this task?\n\n{TaskText.Preview(row.Text, 120)}",
             "Delete task", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
         if (answer != MessageBoxResult.OK)
         {
@@ -183,7 +172,6 @@ public partial class MainWindow : Window
         }
         _store.Delete(row.Id);
         Refresh();
-        _sync.RequestSync();
     }
 
     private void OnOpenSourceClicked(object sender, RoutedEventArgs e)

@@ -2,7 +2,7 @@
 
 Highlight text anywhere on Windows, press a hotkey, and it's on your to-do list.
 
-> **Status: v8.** Hotkey capture, instant save, clipboard fallback, source tracking with icons and filters, editing and deleting tasks, optional sync to Todoist, and one-click updates.
+> **Status: v9.** Hotkey capture, instant save, clipboard fallback, source tracking with icons and filters, editing and deleting tasks, and one-click updates. Everything stays on your PC; SnapDo only goes online to check for updates.
 
 ## How to use
 
@@ -31,23 +31,6 @@ In the task list, **Open** opens the page in your browser, or switches back to t
 - Browsers: Chrome, Edge, Brave, Vivaldi, Opera and Firefox. The URL is read from the address bar with Windows UI Automation (read-only, 1 second limit).
 - **Incognito / InPrivate / private windows:** only the browser name is kept, never the page title or URL.
 - Exact links to a Slack message or Teams chat need those apps' APIs and are not part of v2.
-
-### Sync to Todoist (optional)
-
-1. Right-click the tray icon → **Settings…** (or the **Settings** button in the task list).
-2. Paste your API token from Todoist → Settings → Integrations → Developer, then click **Connect**.
-3. Pick the project for new tasks (default: Inbox).
-
-How it behaves:
-
-- Open tasks are copied to Todoist; the first line becomes the Todoist task, the rest of the text and where it came from go in the description.
-- Captured tasks get a Todoist label for their source, such as `@slack`, `@clickup`, `@github` or `@browser`, so you can filter in Todoist too. Turn this off in Settings. Tasks typed into SnapDo get no label.
-- Ticking a task done (or undone) in SnapDo finishes (or reopens) it in Todoist. Finishing or deleting it in Todoist marks it done in SnapDo.
-- Tasks already done before you connect are not copied.
-- Editing a task in SnapDo updates its title and description in Todoist. Deleting it in SnapDo deletes it in Todoist too (SnapDo asks first). Changes made while offline or disconnected are sent at the next sync.
-- Sync runs a few seconds after each change, every 5 minutes, and on **Sync now** in the tray menu.
-- The token is stored encrypted with Windows DPAPI for your account only (`%AppData%\SnapDo\todoist.token`) and is only sent to Todoist.
-- Connecting a different Todoist account resets the links so tasks are not mixed between accounts.
 
 ### How capture works
 
@@ -111,14 +94,14 @@ The version number lives in `Directory.Build.props` (`VersionPrefix`). It shows 
 
 The exe isn't code-signed yet, so Windows SmartScreen shows *"Windows protected your PC"* the first time: **More info**, then **Run anyway**.
 
-**Updating:** from 0.7.0 on, SnapDo checks GitHub for a new release about 20 seconds after it starts and then once a day. When there is one, it shows a notification, an **Update…** banner in the task list and **Update to x.y.z…** in the tray menu. **Update now** downloads the zip for your PC, checks it against the published SHA-256, replaces `SnapDo.exe` and restarts. You can also choose **Later** or **Skip this version**. Turn off the daily check, or check by hand, in Settings → Updates. Only full releases are offered, not pre-releases. Keep `SnapDo.exe` in a folder you can write to (not Program Files), or update by hand: exit SnapDo from the tray, replace `SnapDo.exe`, start it again. Tasks, settings and the Todoist token are in `%AppData%\SnapDo` and are kept either way.
+**Updating:** from 0.7.0 on, SnapDo checks GitHub for a new release about 20 seconds after it starts and then once a day. When there is one, it shows a notification, an **Update…** banner in the task list and **Update to x.y.z…** in the tray menu. **Update now** downloads the zip for your PC, checks it against the published SHA-256, replaces `SnapDo.exe` and restarts. You can also choose **Later** or **Skip this version**. Turn off the daily check, or check by hand, in Settings → Updates. Only full releases are offered, not pre-releases. Keep `SnapDo.exe` in a folder you can write to (not Program Files), or update by hand: exit SnapDo from the tray, replace `SnapDo.exe`, start it again. Tasks and settings are in `%AppData%\SnapDo` and are kept either way.
 
 ## Project layout
 
 | Path | What it is |
 |---|---|
 | `src/SnapDo.App` | WPF tray app: tray icon, hotkey (`Interop/`), text capture (`Capture/`), popup and list windows |
-| `src/SnapDo.Core` | Task model, SQLite storage and migrations, sync engine and Todoist client (`Sync/`), text cleanup, window-title and URL rules, capture safety, logging. No UI dependencies |
+| `src/SnapDo.Core` | Task model, SQLite storage and migrations, update checker, text cleanup, window-title and URL rules, capture safety, logging. No UI dependencies |
 | `tests/SnapDo.Tests` | xUnit tests for Core |
 | `build/publish.ps1` | Release build: tests, single-file exe, zip and checksum |
 | `.github/workflows` | CI (`ci.yml`) and GitHub Releases from version tags (`release.yml`) |
@@ -128,10 +111,10 @@ The exe isn't code-signed yet, so Windows SmartScreen shows *"Windows protected 
 - **v0** — project setup, tray icon, SQLite store, task list window ✅
 - **v1** — global hotkey, capture selected text, quick-add popup ✅
 - **v2** — record the source app, window title and browser URL, with a link back ✅
-- **v3** — optional sync to Todoist (local DB stays the source of truth) ✅
+- **v3** — optional sync to Todoist (removed in v9)
 - **v4** — instant-save hotkey (Ctrl+Alt+Shift+T) and recent-clipboard fallback ✅
-- **v5** — source icons, filter by source, Todoist source labels, ClickUp-aware titles ✅
+- **v5** — source icons, filter by source, ClickUp-aware titles ✅
 - **v6** — app icon, version number, local build script and GitHub releases ✅
-- **v7** — edit and delete tasks, synced to Todoist ✅
+- **v7** — edit and delete tasks ✅
 - **v8** — built-in updater: checks GitHub Releases, one-click update and restart ✅
-- Later: ClickUp as a second sync provider (`ITaskSyncProvider`)
+- **v9** — Todoist sync removed: SnapDo is local-only. An older version's saved Todoist token is deleted on first start ✅
