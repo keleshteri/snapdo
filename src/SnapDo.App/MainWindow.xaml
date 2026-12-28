@@ -114,7 +114,7 @@
                                       Tag="{Binding Id}"
                                       VerticalContentAlignment="Top" MinHeight="0" MinWidth="0"
                                       AutomationProperties.Name="{Binding Text}"
-                                      Click="OnTaskToggled">
+                                      Checked="OnTaskToggled" Unchecked="OnTaskToggled">
                                 <StackPanel Opacity="{Binding TextOpacity}">
                                     <TextBlock Text="{Binding Text}" TextWrapping="Wrap" TextDecorations="{Binding TextDecorations}"
                                                MaxHeight="60" TextTrimming="CharacterEllipsis" />

@@ -11,7 +11,7 @@ namespace SnapDo.Core;
 /// </summary>
 public sealed partial class TaskStore
 {
-    public const int SchemaVersion = 8;
+    public const int SchemaVersion = 9;
 
     private readonly string _connectionString;
 
@@ -156,6 +156,31 @@ public sealed partial class TaskStore
                 );
                 CREATE INDEX IF NOT EXISTS ix_inbox_arrived ON inbox (arrived_at);
                 PRAGMA user_version = 8;
+                """, tx);
+            tx.Commit();
+        }
+
+        if (version < 9)
+        {
+            // v9: two-way ClickUp. Which account and list each ClickUp task belongs to, and the changes made in
+            // SnapDo still to be sent (one row per task; fields is a ClickUpFields bit mask).
+            using var tx = conn.BeginTransaction();
+            Execute(conn, """
+                CREATE TABLE IF NOT EXISTS clickup_link (
+                    key        TEXT PRIMARY KEY,
+                    account_id TEXT NOT NULL,
+                    list_id    TEXT NULL
+                );
+                CREATE TABLE IF NOT EXISTS clickup_outbox (
+                    key         TEXT    PRIMARY KEY,
+                    fields      INTEGER NOT NULL,
+                    version     INTEGER NOT NULL DEFAULT 1,
+                    queued_at   TEXT    NOT NULL,
+                    attempts    INTEGER NOT NULL DEFAULT 0,
+                    next_try_at TEXT    NULL,
+                    last_error  TEXT    NULL
+                );
+                PRAGMA user_version = 9;
                 """, tx);
             tx.Commit();
         }
@@ -319,8 +344,12 @@ public sealed partial class TaskStore
     private static string? NullableString(SqliteDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
 
-    public void SetDone(long id, bool isDone)
+    /// <param name="origin">
+    /// <see cref="ChangeOrigin.User"/>: a change made in SnapDo, which is queued for ClickUp if the task mirrors one.
+    /// </param>
+    public void SetDone(long id, bool isDone, ChangeOrigin origin = ChangeOrigin.User)
     {
+        var before = Get(id);
         using var conn = Open();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "UPDATE tasks SET is_done = $done, completed_at = $completed WHERE id = $id;";
@@ -328,19 +357,29 @@ public sealed partial class TaskStore
         cmd.Parameters.AddWithValue("$completed", isDone ? DateTimeOffset.UtcNow.ToString("O") : DBNull.Value);
         cmd.Parameters.AddWithValue("$id", id);
         cmd.ExecuteNonQuery();
+        if (origin == ChangeOrigin.User && before is not null && before.IsDone != isDone)
+        {
+            QueueForClickUp(conn, before, ClickUpFields.Done);
+        }
     }
 
     /// <summary>Changes a task's text.</summary>
     /// <returns>True if the task exists.</returns>
-    public bool UpdateText(long id, string text)
+    public bool UpdateText(long id, string text, ChangeOrigin origin = ChangeOrigin.User)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        var before = Get(id);
         using var conn = Open();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "UPDATE tasks SET text = $text WHERE id = $id;";
         cmd.Parameters.AddWithValue("$text", text.Trim());
         cmd.Parameters.AddWithValue("$id", id);
-        return cmd.ExecuteNonQuery() > 0;
+        var found = cmd.ExecuteNonQuery() > 0;
+        if (origin == ChangeOrigin.User && before is not null && before.Text != text.Trim())
+        {
+            QueueForClickUp(conn, before, ClickUpFields.Name);
+        }
+        return found;
     }
 
     /// <summary>Deletes a task. Keep the returned copy to undo with <see cref="Restore"/>.</summary>
@@ -421,8 +460,9 @@ public sealed partial class TaskStore
 
     /// <summary>Sets or clears (null) a task's due date. A changed due date can remind again.</summary>
     /// <returns>True if the task exists.</returns>
-    public bool SetDue(long id, TaskDue? due)
+    public bool SetDue(long id, TaskDue? due, ChangeOrigin origin = ChangeOrigin.User)
     {
+        var before = Get(id);
         using var conn = Open();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
@@ -432,7 +472,14 @@ public sealed partial class TaskStore
             """;
         AddDueParameters(cmd, due);
         cmd.Parameters.AddWithValue("$id", id);
-        return cmd.ExecuteNonQuery() > 0;
+        var found = cmd.ExecuteNonQuery() > 0;
+        // Only the date matters to ClickUp; "Remind me" is SnapDo's own.
+        if (origin == ChangeOrigin.User && before is not null
+            && (before.Due?.At != due?.At || before.Due?.HasTime != due?.HasTime))
+        {
+            QueueForClickUp(conn, before, ClickUpFields.Due);
+        }
+        return found;
     }
 
     /// <summary>Records that a task's reminder was shown, so it isn't shown again.</summary>

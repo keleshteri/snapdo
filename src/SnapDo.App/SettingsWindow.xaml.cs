@@ -433,8 +433,12 @@ public partial class SettingsWindow : Window
     private void ShowClickUp()
     {
         var accounts = _app.ClickUp.Accounts;
-        ClickUpAccountsList.ItemsSource = accounts.Select(a => new ClickUpAccountRow(a)).ToList();
+        ClickUpAccountsList.ItemsSource = accounts.Select(a => new ClickUpAccountRow(a, _app.ClickUp.SetWriteBack)).ToList();
         SyncClickUpButton.Visibility = accounts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var (pending, error) = _app.ClickUp.Pending;
+        ClickUpPendingText.Visibility = pending > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClickUpPendingText.Text = (pending == 1 ? "1 change is waiting to be sent to ClickUp." : $"{pending} changes are waiting to be sent to ClickUp.")
+                                  + (error is null ? string.Empty : $" Last problem: {error}");
     }
 
     private void ShowClickUpMessage(string text, bool error)

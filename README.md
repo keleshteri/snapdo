@@ -52,7 +52,9 @@ Add a ClickUp account in **Settings → ClickUp** with your personal API token (
 
 - new open tasks are added, with their due date and a link back to ClickUp;
 - a changed name or due date updates the SnapDo task;
-- a task closed in ClickUp is ticked off in SnapDo. Ticking it off in SnapDo doesn't change ClickUp: SnapDo only reads.
+- a task closed in ClickUp is ticked off in SnapDo, and one reopened in ClickUp is reopened in SnapDo.
+
+It works the other way too: **ticking a task off** in SnapDo closes it in ClickUp (the list's closed status, like ClickUp's own tick), **unticking** moves it back to the list's first open status (usually *to do*), and **renaming** it or **changing its due date** does the same in ClickUp. Changes go out within a few seconds; if ClickUp can't be reached they wait and are retried, and **Settings → ClickUp** shows what's still waiting. A change you make in SnapDo wins over an older one from ClickUp. **Deleting** a task in SnapDo never deletes it in ClickUp, and *Remind me* stays SnapDo's own. To keep an account read-only, untick **Send my changes back to ClickUp** under it.
 
 Tokens are encrypted with Windows (DPAPI) for your Windows account, so they can't be read on another PC or by another user. **Remove** deletes the token; tasks already added stay. SnapDo talks only to `api.clickup.com`.
 
@@ -173,3 +175,4 @@ The exe isn't code-signed yet, so Windows SmartScreen shows *"Windows protected 
 - **v10** — start with Windows (optional) and your own hotkeys, set in Settings ✅
 - **v11** — search, sort, hide/clear completed, undo; due dates and reminders; backups, restore and CSV export; light/dark mode; Chrome/Edge extension; optional code signing ✅
 - **v12** — Inbox: Windows notifications (Slack, Teams, Outlook…) into tasks, with Slack threads kept together; ClickUp accounts (several) synced by API token ✅
+- **v13** — two-way ClickUp: done/undone, name and due date changes made in SnapDo are sent back (per account, retried when offline); ticking tasks works with Narrator and other assistive tools ✅
