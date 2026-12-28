@@ -12,7 +12,9 @@ internal static class SourceOpener
         source is not null && (SafeUrl(source.Url) is not null || !string.IsNullOrEmpty(source.ProcessName));
 
     public static string Describe(TaskSource source) =>
-        SafeUrl(source.Url) is { } url ? $"Open {url}" : $"Switch to {source.AppName ?? source.ProcessName}";
+        SafeUrl(source.Url) is { } url
+            ? url.StartsWith("slack:", StringComparison.Ordinal) ? "Open the message in Slack" : $"Open {url}"
+            : $"Switch to {source.AppName ?? source.ProcessName}";
 
     public static void Open(TaskSource source)
     {
@@ -72,9 +74,39 @@ internal static class SourceOpener
         }
     }
 
-    /// <summary>Only http(s) URLs are ever opened, even if the database was edited by hand.</summary>
-    private static string? SafeUrl(string? url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
-            ? uri.AbsoluteUri
-            : null;
+    /// <summary>
+    /// Only http(s) URLs and Slack message links (rebuilt from their ids) are ever opened, even if the
+    /// database was edited by hand.
+    /// </summary>
+    private static string? SafeUrl(string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            return null;
+        }
+        if (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+        {
+            return uri.AbsoluteUri;
+        }
+        return uri.Scheme == "slack" && Core.Inbox.SlackLink.Parse(url, null) is { } slack ? slack.Uri : null;
+    }
+
+    /// <summary>Opens an Inbox item's link (http(s) or a Slack message), if it is safe.</summary>
+    public static bool OpenLink(string? link)
+    {
+        if (SafeUrl(link) is not { } url)
+        {
+            return false;
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Opening a link failed", ex);
+            return false;
+        }
+    }
 }
