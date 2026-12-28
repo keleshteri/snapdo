@@ -1,15 +1,16 @@
 <Window x:Class="SnapDo.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="SnapDo" Height="480" Width="580"
-        WindowStartupLocation="CenterScreen">
+        Title="SnapDo" Height="600" Width="640" MinWidth="480" MinHeight="380"
+        WindowStartupLocation="CenterScreen"
+        PreviewKeyDown="OnWindowPreviewKeyDown">
     <DockPanel Margin="16">
         <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Content="Settings" Padding="10,2" VerticalAlignment="Center" Click="OnSettingsClicked" />
                 <TextBlock Text="SnapDo" FontSize="22" FontWeight="SemiBold" />
             </DockPanel>
-            <TextBlock x:Name="StatusText" Foreground="Gray" TextWrapping="Wrap" Margin="0,4,0,0" />
+            <TextBlock x:Name="StatusText" Opacity="0.7" TextWrapping="Wrap" Margin="0,4,0,0" />
             <Border x:Name="UpdateBanner" Visibility="Collapsed" Margin="0,8,0,0" Padding="10,6"
                     CornerRadius="6" Background="#EEF2FF" BorderBrush="#C7D2FE" BorderThickness="1">
                 <DockPanel>
@@ -19,62 +20,117 @@
             </Border>
         </StackPanel>
 
-        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-            <Button DockPanel.Dock="Right" Content="Add" Width="70" Margin="8,0,0,0"
-                    Click="OnAddClicked" IsDefault="True" />
-            <TextBox x:Name="NewTaskText" VerticalContentAlignment="Center" Height="28" />
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <Button DockPanel.Dock="Right" Content="Add" MinWidth="70" Margin="8,0,0,0"
+                    Click="OnAddClicked" />
+            <Grid>
+                <TextBox x:Name="NewTaskText" VerticalContentAlignment="Center" KeyDown="OnNewTaskKeyDown"
+                         AutomationProperties.Name="New task" />
+                <TextBlock Text="Add a task…" Opacity="0.5" Margin="12,0" VerticalAlignment="Center"
+                           IsHitTestVisible="False" Tag="{Binding ElementName=NewTaskText}" Loaded="OnPlaceholderLoaded" />
+            </Grid>
         </DockPanel>
 
-        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-            <TextBlock Text="Show tasks from:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="Gray" />
-            <ComboBox x:Name="SourceFilterBox" Width="220" HorizontalAlignment="Left"
-                      DisplayMemberPath="Label" SelectionChanged="OnSourceFilterChanged" />
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MinWidth="140" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid>
+                <TextBox x:Name="SearchBox" VerticalContentAlignment="Center" TextChanged="OnSearchChanged"
+                         KeyDown="OnSearchKeyDown" AutomationProperties.Name="Search tasks"
+                         ToolTip="Search the task text, app, page title and link (Ctrl+F)" />
+                <TextBlock Text="🔍 Search (Ctrl+F)" Opacity="0.5" Margin="12,0" VerticalAlignment="Center"
+                           IsHitTestVisible="False" Tag="{Binding ElementName=SearchBox}" Loaded="OnPlaceholderLoaded" />
+            </Grid>
+            <ComboBox x:Name="SourceFilterBox" Grid.Column="1" Width="180" Margin="8,0,0,0"
+                      DisplayMemberPath="Label" SelectionChanged="OnSourceFilterChanged"
+                      AutomationProperties.Name="Show tasks from" ToolTip="Show tasks from" />
+            <ComboBox x:Name="SortBox" Grid.Column="2" Width="130" Margin="8,0,0,0"
+                      SelectionChanged="OnSortChanged" AutomationProperties.Name="Sort" ToolTip="Sort">
+                <ComboBoxItem Content="Newest first" Tag="Newest" />
+                <ComboBoxItem Content="Due date" Tag="DueDate" />
+            </ComboBox>
+        </Grid>
+
+        <Border x:Name="UndoBar" DockPanel.Dock="Bottom" Visibility="Collapsed" Margin="0,8,0,0" Padding="10,4"
+                CornerRadius="6" Background="#1F2937">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="✕" Padding="6,0" Margin="6,0,0,0" Click="OnUndoDismissClicked"
+                        AutomationProperties.Name="Dismiss" ToolTip="Dismiss" />
+                <Button DockPanel.Dock="Right" Content="Undo" Padding="12,1" Click="OnUndoClicked" ToolTip="Ctrl+Z" />
+                <TextBlock x:Name="UndoText" Foreground="White" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </Border>
+
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0" LastChildFill="False">
+            <CheckBox x:Name="ShowDoneBox" DockPanel.Dock="Left" Content="Show completed" VerticalAlignment="Center"
+                      Checked="OnShowDoneChanged" Unchecked="OnShowDoneChanged" />
+            <Button x:Name="ClearDoneButton" DockPanel.Dock="Right" Content="Clear completed" Padding="10,2"
+                    Click="OnClearDoneClicked" ToolTip="Delete every completed task (you can undo)" />
         </DockPanel>
 
-        <ListBox x:Name="TaskList" HorizontalContentAlignment="Stretch" KeyDown="OnTaskListKeyDown"
-                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                 MouseDoubleClick="OnTaskDoubleClicked"
-                 ToolTip="Double-click or F2 to edit  ·  Delete key to remove">
-            <ListBox.ItemTemplate>
-                <DataTemplate>
-                    <DockPanel Margin="0,3">
-                        <Grid DockPanel.Dock="Left" Width="18" Height="18" Margin="0,1,6,0"
-                              VerticalAlignment="Top" ToolTip="{Binding SourceToolTip}">
-                            <Image Source="{Binding Icon}" Width="16" Height="16"
-                                   Visibility="{Binding IconVisibility}" RenderOptions.BitmapScalingMode="HighQuality" />
-                            <Border CornerRadius="4" Background="{Binding BadgeBrush}" Visibility="{Binding BadgeVisibility}">
-                                <TextBlock Text="{Binding BadgeLetter}" Foreground="White" FontSize="10" FontWeight="Bold"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                        </Grid>
-                        <Button DockPanel.Dock="Right" Content="🗑" Padding="6,1" Margin="4,0,0,0"
-                                VerticalAlignment="Center" Tag="{Binding}" ToolTip="Delete"
-                                AutomationProperties.Name="Delete task"
-                                Click="OnDeleteClicked" />
-                        <Button DockPanel.Dock="Right" Content="✎" Padding="6,1" Margin="8,0,0,0"
-                                VerticalAlignment="Center" Tag="{Binding}" ToolTip="Edit"
-                                AutomationProperties.Name="Edit task"
-                                Click="OnEditClicked" />
-                        <Button DockPanel.Dock="Right" Content="Open" Padding="10,1" Margin="8,0,0,0"
-                                VerticalAlignment="Center"
-                                Tag="{Binding}" ToolTip="{Binding OpenToolTip}"
-                                Visibility="{Binding OpenVisibility}"
-                                Click="OnOpenSourceClicked" />
-                        <CheckBox IsChecked="{Binding IsDone, Mode=OneWay}"
-                                  Tag="{Binding Id}"
-                                  VerticalContentAlignment="Top"
-                                  Click="OnTaskToggled">
-                            <StackPanel>
-                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap"
-                                           MaxHeight="60" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Text="{Binding SourceLabel}" Foreground="Gray" FontSize="11"
-                                           Margin="0,1,0,0" TextTrimming="CharacterEllipsis"
-                                           Visibility="{Binding SourceVisibility}" />
-                            </StackPanel>
-                        </CheckBox>
-                    </DockPanel>
-                </DataTemplate>
-            </ListBox.ItemTemplate>
-        </ListBox>
+        <Grid>
+            <ListBox x:Name="TaskList" HorizontalContentAlignment="Stretch" KeyDown="OnTaskListKeyDown"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     MouseDoubleClick="OnTaskDoubleClicked"
+                     ToolTip="Double-click or F2 to edit  ·  Delete key to remove">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                        <Setter Property="Padding" Value="8,2" />
+                        <Setter Property="MinHeight" Value="0" />
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel Margin="0,3">
+                            <Grid DockPanel.Dock="Left" Width="18" Height="18" Margin="0,3,6,0"
+                                  VerticalAlignment="Top" ToolTip="{Binding SourceToolTip}">
+                                <Image Source="{Binding Icon}" Width="16" Height="16"
+                                       Visibility="{Binding IconVisibility}" RenderOptions.BitmapScalingMode="HighQuality" />
+                                <Border CornerRadius="4" Background="{Binding BadgeBrush}" Visibility="{Binding BadgeVisibility}">
+                                    <TextBlock Text="{Binding BadgeLetter}" Foreground="White" FontSize="10" FontWeight="Bold"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                            </Grid>
+                            <Button DockPanel.Dock="Right" Content="🗑" Padding="6,1" Margin="4,0,0,0"
+                                    VerticalAlignment="Center" Tag="{Binding}" ToolTip="Delete"
+                                    AutomationProperties.Name="Delete task"
+                                    Click="OnDeleteClicked" />
+                            <Button DockPanel.Dock="Right" Content="✎" Padding="6,1" Margin="8,0,0,0"
+                                    VerticalAlignment="Center" Tag="{Binding}" ToolTip="Edit (due date, reminder, text)"
+                                    AutomationProperties.Name="Edit task"
+                                    Click="OnEditClicked" />
+                            <Button DockPanel.Dock="Right" Content="Open" Padding="10,1" Margin="8,0,0,0"
+                                    VerticalAlignment="Center"
+                                    Tag="{Binding}" ToolTip="{Binding OpenToolTip}"
+                                    Visibility="{Binding OpenVisibility}"
+                                    Click="OnOpenSourceClicked" />
+                            <CheckBox IsChecked="{Binding IsDone, Mode=OneWay}"
+                                      Tag="{Binding Id}"
+                                      VerticalContentAlignment="Top" MinHeight="0" MinWidth="0"
+                                      AutomationProperties.Name="{Binding Text}"
+                                      Click="OnTaskToggled">
+                                <StackPanel Opacity="{Binding TextOpacity}">
+                                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" TextDecorations="{Binding TextDecorations}"
+                                               MaxHeight="60" TextTrimming="CharacterEllipsis" />
+                                    <WrapPanel Margin="0,1,0,0">
+                                        <TextBlock Text="{Binding DueLabel}" Foreground="{Binding DueBrush}" FontSize="11"
+                                                   FontWeight="SemiBold" Margin="0,0,8,0" ToolTip="{Binding DueToolTip}"
+                                                   Visibility="{Binding DueVisibility}" />
+                                        <TextBlock Text="{Binding SourceLabel}" Opacity="0.65" FontSize="11"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Visibility="{Binding SourceVisibility}" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </CheckBox>
+                        </DockPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock x:Name="EmptyText" Visibility="Collapsed" Opacity="0.6" TextWrapping="Wrap" TextAlignment="Center"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24" IsHitTestVisible="False" />
+        </Grid>
     </DockPanel>
 </Window>

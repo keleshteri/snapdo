@@ -62,8 +62,8 @@ public sealed class TaskStoreTests : IDisposable
         var keep = _store.Add("keep");
         var drop = _store.Add("drop");
 
-        Assert.True(_store.Delete(drop.Id));
-        Assert.False(_store.Delete(drop.Id));
+        Assert.NotNull(_store.Delete(drop.Id));
+        Assert.Null(_store.Delete(drop.Id));
 
         var item = Assert.Single(_store.GetAll());
         Assert.Equal(keep.Id, item.Id);
@@ -96,8 +96,8 @@ public sealed class TaskStoreTests : IDisposable
         var t = _store.Add("a");
         var keep = _store.Add("b");
 
-        Assert.True(_store.Delete(t.Id));
-        Assert.False(_store.Delete(t.Id));
+        Assert.NotNull(_store.Delete(t.Id));
+        Assert.Null(_store.Delete(t.Id));
         Assert.False(_store.UpdateText(t.Id, "x"));
         Assert.Equal(keep.Id, Assert.Single(_store.GetAll()).Id);
     }

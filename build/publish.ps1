@@ -7,6 +7,12 @@
     .\build\publish.ps1                      # version from Directory.Build.props, win-x64
     .\build\publish.ps1 -Version 0.6.1       # a specific version
     .\build\publish.ps1 -Runtime win-x64,win-arm64 -SkipTests
+    .\build\publish.ps1 -CertificatePath C:\keys\snapdo.pfx   # code-signed (password in SNAPDO_SIGN_PASSWORD)
+
+    Code signing is optional. It happens when a certificate is given with -CertificatePath (a .pfx file) or
+    -CertificateThumbprint (one in your certificate store), or through the SNAPDO_SIGN_PFX and
+    SNAPDO_SIGN_PASSWORD environment variables (how the GitHub release workflow passes it).
+    Without one, the exe is built unsigned, as before.
 
     Works in Windows PowerShell 5.1 and PowerShell 7 (the GitHub release workflow uses it too).
 #>
@@ -15,7 +21,11 @@ param(
     # e.g. 0.6.0 or 0.7.0-beta.1. Default: <VersionPrefix> in Directory.Build.props.
     [string]$Version,
     [string[]]$Runtime = @('win-x64'),
-    [switch]$SkipTests
+    [switch]$SkipTests,
+    # Code signing (optional): a .pfx file, or the thumbprint of a certificate in your store.
+    [string]$CertificatePath = $env:SNAPDO_SIGN_PFX,
+    [string]$CertificateThumbprint,
+    [string]$TimestampUrl = 'http://timestamp.digicert.com'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,7 +54,37 @@ if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
     throw "Version '$Version' is not like 1.2.3 or 1.2.3-beta.1."
 }
 
-Write-Host "SnapDo $Version" -ForegroundColor Cyan
+# signtool.exe comes with the Windows SDK (installed on GitHub's Windows runners).
+function Find-SignTool {
+    $found = Get-Command signtool.exe -ErrorAction SilentlyContinue
+    if ($found) { return $found.Source }
+    $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+    $arch = if ([Environment]::Is64BitOperatingSystem) { 'x64' } else { 'x86' }
+    $tool = Get-ChildItem $kits -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue |
+        Where-Object { $_.Directory.Name -eq $arch } | Sort-Object FullName -Descending | Select-Object -First 1
+    if (-not $tool) { throw 'Code signing needs signtool.exe from the Windows SDK (winget install Microsoft.WindowsSDK.10.0.26100).' }
+    return $tool.FullName
+}
+
+function Invoke-Sign([string]$File) {
+    $signArgs = @('sign', '/fd', 'SHA256', '/tr', $TimestampUrl, '/td', 'SHA256', '/d', 'SnapDo')
+    if ($CertificateThumbprint) {
+        $signArgs += @('/sha1', $CertificateThumbprint)
+    } else {
+        $signArgs += @('/f', $CertificatePath)
+        if ($env:SNAPDO_SIGN_PASSWORD) { $signArgs += @('/p', $env:SNAPDO_SIGN_PASSWORD) }
+    }
+    & $script:signtool @signArgs $File | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Signing $File failed (exit code $LASTEXITCODE)." }
+    & $script:signtool verify /pa $File | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "The signature on $File doesn't verify." }
+}
+
+$sign = [bool]($CertificatePath -or $CertificateThumbprint)
+if ($CertificatePath -and -not (Test-Path $CertificatePath)) { throw "Certificate '$CertificatePath' not found." }
+if ($sign) { $signtool = Find-SignTool }
+
+Write-Host "SnapDo $Version$(if ($sign) { ' (code-signed)' } else { ' (not code-signed)' })" -ForegroundColor Cyan
 New-Item -ItemType Directory -Force $artifacts | Out-Null
 
 if (-not $SkipTests) {
@@ -63,6 +103,10 @@ $results = foreach ($rid in $Runtime) {
 
     $exe = Join-Path $out 'SnapDo.exe'
     if (-not (Test-Path $exe)) { throw "Publish finished but $exe is missing." }
+    if ($sign) {
+        Write-Host "Signing $rid..." -ForegroundColor Cyan
+        Invoke-Sign $exe
+    }
 
     $zip = Join-Path $artifacts "SnapDo-$Version-$rid.zip"
     if (Test-Path $zip) { Remove-Item -Force $zip }
@@ -75,6 +119,7 @@ $results = foreach ($rid in $Runtime) {
         Runtime = $rid
         Zip     = $zip
         SizeMB  = [math]::Round((Get-Item $zip).Length / 1MB, 1)
+        Signed  = $sign
         SHA256  = $hash
     }
 }

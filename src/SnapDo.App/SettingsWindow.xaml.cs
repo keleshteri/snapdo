@@ -1,7 +1,11 @@
+using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Microsoft.Win32;
+using SnapDo.App.Browser;
 using SnapDo.Core;
 
 namespace SnapDo.App;
@@ -30,9 +34,12 @@ public partial class SettingsWindow : Window
 
         StartWithWindowsBox.IsEnabled = _app.StartWithWindows is not null;
         StartWithWindowsBox.IsChecked = _app.StartWithWindows?.IsEnabled == true;
+        ThemeBox.SelectedIndex = (int)AppTheme.Load(_app.Store);
         _settingBoxes = false;
 
         ShowHotkeys();
+        ShowBackupInfo();
+        ShowBrowserStatus();
         Closed += (_, _) => _app.ResumeHotkeys();
     }
 
@@ -78,7 +85,14 @@ public partial class SettingsWindow : Window
     private void ShowHotkeyMessage(string text, bool error)
     {
         HotkeyMessage.Text = text;
-        HotkeyMessage.Foreground = error ? ErrorBrush : Brushes.Gray;
+        if (error)
+        {
+            HotkeyMessage.Foreground = ErrorBrush;
+        }
+        else
+        {
+            HotkeyMessage.ClearValue(TextBlock.ForegroundProperty);
+        }
     }
 
     private void OnHotkeyBoxFocused(object sender, KeyboardFocusChangedEventArgs e)
@@ -163,6 +177,203 @@ public partial class SettingsWindow : Window
         if (keys.HasFlag(ModifierKeys.Shift)) modifiers |= HotkeyModifiers.Shift;
         if (keys.HasFlag(ModifierKeys.Windows)) modifiers |= HotkeyModifiers.Win;
         return modifiers;
+    }
+
+
+    // ---- Appearance -------------------------------------------------------
+
+    private void OnThemeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_settingBoxes && ThemeBox.SelectedItem is ComboBoxItem { Tag: string tag })
+        {
+            AppTheme.Save(_app.Store, Enum.Parse<ThemeChoice>(tag));
+        }
+    }
+
+    // ---- Your tasks -------------------------------------------------------
+
+    private void ShowBackupInfo()
+    {
+        var latest = AutoBackup.List(AutoBackup.Directory).FirstOrDefault();
+        BackupInfoText.Text = $"SnapDo keeps a copy of your tasks each day for the last {AutoBackup.Keep} days"
+                              + (latest is null ? "." : $" (latest: {File.GetLastWriteTime(latest):g}).")
+                              + " Make your own backup before moving to a new PC.";
+    }
+
+    private void ShowDataMessage(string text, bool error)
+    {
+        DataMessage.Text = text;
+        if (error)
+        {
+            DataMessage.Foreground = ErrorBrush;
+        }
+        else
+        {
+            DataMessage.ClearValue(TextBlock.ForegroundProperty);
+        }
+    }
+
+    private void OnBackupClicked(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Back up SnapDo",
+            FileName = $"SnapDo backup {DateTime.Now:yyyy-MM-dd}.db",
+            DefaultExt = ".db",
+            Filter = "SnapDo backup (*.db)|*.db",
+        };
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+        try
+        {
+            _app.Store.BackupTo(dialog.FileName);
+            Log.Info("Backup saved");
+            ShowDataMessage($"Saved {Path.GetFileName(dialog.FileName)}.", error: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            Log.Error("Backup failed", ex);
+            ShowDataMessage($"Couldn't save the backup: {ex.Message}", error: true);
+        }
+    }
+
+    private void OnRestoreClicked(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Restore SnapDo from a backup",
+            Filter = "SnapDo backup (*.db)|*.db|All files (*.*)|*.*",
+            InitialDirectory = Directory.Exists(AutoBackup.Directory) ? AutoBackup.Directory : null,
+        };
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+        if (TaskStore.CheckBackup(dialog.FileName) is { } problem)
+        {
+            ShowDataMessage($"Can't restore {Path.GetFileName(dialog.FileName)}: {problem}", error: true);
+            return;
+        }
+        var answer = MessageBox.Show(this,
+            $"Replace all your tasks and settings with the ones in {Path.GetFileName(dialog.FileName)}?\n\n" +
+            "SnapDo saves a copy of what you have now in the backups folder first.",
+            "Restore backup", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
+        if (answer != MessageBoxResult.OK)
+        {
+            return;
+        }
+        try
+        {
+            var safety = Path.Combine(AutoBackup.Directory, $"before-restore-{DateTime.Now:yyyy-MM-dd-HHmmss}.db");
+            _app.Store.BackupTo(safety);
+            _app.Store.RestoreFrom(dialog.FileName);
+            Log.Info("Restored from a backup");
+            _app.AfterRestore();
+            ShowDataMessage($"Restored. Your previous tasks are in {Path.GetFileName(safety)} in the backups folder.", error: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            Log.Error("Restore failed", ex);
+            ShowDataMessage($"Couldn't restore: {ex.Message}", error: true);
+        }
+    }
+
+    private void OnExportClicked(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export tasks",
+            FileName = $"SnapDo tasks {DateTime.Now:yyyy-MM-dd}.csv",
+            DefaultExt = ".csv",
+            Filter = "CSV (*.csv)|*.csv",
+        };
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+        try
+        {
+            var tasks = _app.Store.GetAll();
+            TaskExport.WriteCsv(dialog.FileName, tasks);
+            ShowDataMessage($"Exported {tasks.Count} tasks to {Path.GetFileName(dialog.FileName)}.", error: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Error("Export failed", ex);
+            ShowDataMessage($"Couldn't export: {ex.Message}", error: true);
+        }
+    }
+
+    private void OnOpenBackupsClicked(object sender, RoutedEventArgs e)
+    {
+        Directory.CreateDirectory(AutoBackup.Directory);
+        OpenFolder(AutoBackup.Directory);
+    }
+
+    private static void OpenFolder(string path) =>
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+
+    // ---- Browser extension ------------------------------------------------
+
+    private void ShowBrowserStatus(bool justConnected = false)
+    {
+        var connected = BrowserSetup.IsConnected;
+        BrowserStatusText.Text = connected ? "✓ Chrome and Edge can reach SnapDo." : "Not connected.";
+        ConnectBrowserButton.Content = connected ? "Reconnect" : "Connect browsers";
+        DisconnectBrowserButton.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
+        ExtensionPathBox.Text = BrowserSetup.ExtensionDirectory;
+        BrowserStepsPanel.Visibility = connected && (justConnected || BrowserStepsPanel.IsVisible) ? Visibility.Visible : Visibility.Collapsed;
+        if (connected && !justConnected && BrowserStepsPanel.Visibility == Visibility.Collapsed)
+        {
+            BrowserStatusText.Text += " Click Reconnect to see how to add the extension again.";
+        }
+    }
+
+    private void OnConnectBrowserClicked(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            BrowserSetup.Connect();
+            Log.Info("Browser extension connected");
+            ShowBrowserStatus(justConnected: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or InvalidOperationException)
+        {
+            Log.Error("Couldn't connect the browsers", ex);
+            BrowserStatusText.Text = $"Couldn't connect: {ex.Message}";
+        }
+    }
+
+    private void OnDisconnectBrowserClicked(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            BrowserSetup.Disconnect();
+            Log.Info("Browser extension disconnected");
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            Log.Error("Couldn't disconnect the browsers", ex);
+        }
+        BrowserStepsPanel.Visibility = Visibility.Collapsed;
+        ShowBrowserStatus();
+        BrowserStatusText.Text = "Disconnected. You can also remove the extension from the browser.";
+    }
+
+    private void OnOpenExtensionFolderClicked(object sender, RoutedEventArgs e) => OpenFolder(BrowserSetup.ExtensionDirectory);
+
+    private void OnCopyExtensionPathClicked(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Clipboard.SetText(BrowserSetup.ExtensionDirectory);
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            // The clipboard is busy; the path is still in the box to copy by hand.
+        }
     }
 
     // ---- Updates ----------------------------------------------------------

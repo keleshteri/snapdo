@@ -3,9 +3,11 @@ using System.Windows;
 using System.Windows.Threading;
 using H.NotifyIcon;
 using H.NotifyIcon.Core;
+using SnapDo.App.Browser;
 using SnapDo.App.Capture;
 using SnapDo.App.Interop;
 using SnapDo.Core;
+using SnapDo.Core.Browser;
 
 namespace SnapDo.App;
 
@@ -28,7 +30,13 @@ public partial class App : Application
     private SettingsWindow? _settings;
     private UpdateWindow? _updateWindow;
     private bool _capturing;
-    private bool _notificationIsUpdate;
+    private NotificationKind _notificationKind;
+    private CaptureServer? _captureServer;
+    private DispatcherTimer? _reminderTimer;
+    private DispatcherTimer? _backupTimer;
+
+    /// <summary>What clicking the last tray notification does.</summary>
+    private enum NotificationKind { None, Update, OpenList }
 
     /// <summary>Passed to the new version when SnapDo restarts after updating itself.</summary>
     private const string AfterUpdateArgument = "--after-update";
@@ -43,6 +51,14 @@ public partial class App : Application
     {
         base.OnStartup(e);
         DispatcherUnhandledException += OnUnhandledException;
+
+        if (NativeHostRegistration.IsHostLaunch(e.Args))
+        {
+            // Started by Chrome or Edge for the extension: pass the capture on, no window.
+            Shutdown(BrowserHost.Run(e.Args));
+            return;
+        }
+
         var afterUpdate = e.Args.Contains(AfterUpdateArgument);
         var atSignIn = e.Args.Contains(StartupRegistration.StartupArgument);
 
@@ -61,6 +77,11 @@ public partial class App : Application
         }
         if (!isFirstInstance)
         {
+            if (atSignIn)
+            {
+                Shutdown(); // Started quietly (sign-in or the browser extension) while already running.
+                return;
+            }
             MessageBox.Show("SnapDo is already running. Look for its icon in the system tray.", "SnapDo");
             Shutdown();
             return;
@@ -68,6 +89,7 @@ public partial class App : Application
 
         Store = new TaskStore(AppPaths.DatabasePath);
         Store.Initialize();
+        AppTheme.Apply(AppTheme.Load(Store));
 
         _trayIcon = (TaskbarIcon)FindResource("TrayIcon");
         _trayIcon.TrayMouseDoubleClick += (_, _) => ShowMainWindow();
@@ -82,6 +104,15 @@ public partial class App : Application
         {
             Log.Info("Start with Windows now points at this copy of SnapDo");
         }
+        try
+        {
+            BrowserSetup.Repair();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            Log.Error("Couldn't refresh the browser extension connection", ex);
+        }
+        _captureServer = new CaptureServer(Dispatcher, OnBrowserCapture);
         Log.Info($"SnapDo {AppInfo.Version} started"
                  + (afterUpdate ? " (just updated)" : string.Empty) + (atSignIn ? " (at sign-in)" : string.Empty));
 
@@ -90,12 +121,18 @@ public partial class App : Application
         Updates.AvailableChanged += (_, _) => UpdateTrayMenu();
         _trayIcon.TrayBalloonTipClicked += (_, _) =>
         {
-            if (_notificationIsUpdate && Updates.Available is { } update)
+            if (_notificationKind == NotificationKind.Update && Updates.Available is { } update)
             {
                 ShowUpdateWindow(update);
             }
+            else if (_notificationKind == NotificationKind.OpenList)
+            {
+                ShowMainWindow();
+            }
         };
         Updates.Start();
+        StartReminders();
+        StartAutoBackup();
 
         if (!atSignIn)
         {
@@ -107,15 +144,15 @@ public partial class App : Application
         }
     }
 
-    private void ShowNotification(string title, string message, NotificationIcon icon, bool isUpdate = false)
+    private void ShowNotification(string title, string message, NotificationIcon icon, NotificationKind kind = NotificationKind.None)
     {
-        _notificationIsUpdate = isUpdate;
+        _notificationKind = kind;
         _trayIcon?.ShowNotification(title, message, icon);
     }
 
     private void OnUpdateFound(object? sender, Core.Updates.UpdateInfo update) =>
         ShowNotification($"SnapDo {update.Version} is available", "Click here to see what's new and update.",
-            NotificationIcon.Info, isUpdate: true);
+            NotificationIcon.Info, NotificationKind.Update);
 
     private void UpdateTrayMenu()
     {
@@ -210,6 +247,9 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         Updates?.Dispose();
+        _captureServer?.Dispose();
+        _reminderTimer?.Stop();
+        _backupTimer?.Stop();
         _hotkey?.Dispose();
         _quickSaveHotkey?.Dispose();
         _clipboard?.Dispose();
@@ -373,7 +413,7 @@ public partial class App : Application
                 ? "Saved to SnapDo ✓ (from what you copied)"
                 : "Saved to SnapDo ✓";
             var message = TaskText.Preview(text) + (item.Source is { } s ? $"{Environment.NewLine}from {s.Label}" : string.Empty);
-            _trayIcon!.ShowNotification(title, message, NotificationIcon.Info);
+            ShowNotification(title, message, NotificationIcon.Info, NotificationKind.OpenList);
         }
         catch (Exception ex)
         {
@@ -521,7 +561,7 @@ public partial class App : Application
                 {
                     ShowUpdateWindow(update);
                 }
-            });
+            }, CheckReminders);
             _mainWindow.ShowUpdate(Updates.Available);
         }
         _mainWindow.Refresh();
@@ -531,6 +571,125 @@ public partial class App : Application
             _mainWindow.WindowState = WindowState.Normal;
         }
         _mainWindow.Activate();
+    }
+
+    // ---- Browser extension --------------------------------------------------
+
+    /// <summary>A capture from the browser extension: save it, or open the popup to edit it first.</summary>
+    private BrowserReply OnBrowserCapture(BrowserCapture capture)
+    {
+        try
+        {
+            var text = TaskText.Normalize(capture.Text);
+            var source = capture.Source();
+            if (capture.OpenEditor || text.Length == 0)
+            {
+                if (_quickAdd is not null)
+                {
+                    _quickAdd.Activate();
+                    return new BrowserReply(false, "Finish the open SnapDo popup first.");
+                }
+                ShowQuickAdd(text, null, source);
+                return new BrowserReply(true, "Opened in SnapDo");
+            }
+
+            var item = Store.Add(text, source);
+            RefreshMainWindowIfVisible();
+            ShowNotification("Saved to SnapDo âœ“",
+                TaskText.Preview(text) + (item.Source is { } s ? $"{Environment.NewLine}from {s.Label}" : string.Empty),
+                NotificationIcon.Info, NotificationKind.OpenList);
+            return new BrowserReply(true, "Saved");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Saving a browser capture failed", ex);
+            return new BrowserReply(false, "Couldn't save the task. See snapdo.log.");
+        }
+    }
+
+    // ---- Reminders ----------------------------------------------------------
+
+    private void StartReminders()
+    {
+        _reminderTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
+        _reminderTimer.Tick += (_, _) => CheckReminders();
+        _reminderTimer.Start();
+        CheckReminders();
+    }
+
+    /// <summary>Shows a notification for every task whose reminder time has come.</summary>
+    public void CheckReminders()
+    {
+        try
+        {
+            var now = DateTimeOffset.Now;
+            var due = Store.GetDueReminders(now);
+            if (due.Count == 0)
+            {
+                return;
+            }
+            foreach (var task in due)
+            {
+                Store.MarkReminded(task.Id, now);
+            }
+            var title = due.Count == 1 ? "â° SnapDo reminder" : $"â° {due.Count} SnapDo reminders";
+            var message = due.Count == 1
+                ? TaskText.Preview(due[0].Text, 100) + $"{Environment.NewLine}Due {due[0].Due!.Describe(now)}"
+                : string.Join(Environment.NewLine, due.Take(4).Select(t => "â€¢ " + TaskText.Preview(t.Text, 50)))
+                  + (due.Count > 4 ? $"{Environment.NewLine}and {due.Count - 4} more" : string.Empty);
+            ShowNotification(title, message, NotificationIcon.Info, NotificationKind.OpenList);
+            Log.Info($"Reminded of {due.Count} task(s)");
+            RefreshMainWindowIfVisible();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Checking reminders failed", ex);
+        }
+    }
+
+    // ---- Automatic backups --------------------------------------------------
+
+    private void StartAutoBackup()
+    {
+        _backupTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        _backupTimer.Tick += async (_, _) =>
+        {
+            _backupTimer.Interval = TimeSpan.FromHours(1); // after the first run, check hourly for a new day
+            var today = DateTime.Today;
+            try
+            {
+                if (await Task.Run(() => AutoBackup.RunIfDue(Store, AutoBackup.Directory, today)) is { } path)
+                {
+                    Log.Info($"Daily backup saved: {Path.GetFileName(path)}");
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Daily backup failed", ex);
+            }
+        };
+        _backupTimer.Start();
+    }
+
+    /// <summary>After restoring a backup: its settings (theme, hotkeys) and tasks take effect.</summary>
+    public void AfterRestore()
+    {
+        AppTheme.Apply(AppTheme.Load(Store));
+        UnregisterHotkeys();
+        RegisterHotkeys();
+        if (_mainWindow is not null)
+        {
+            // Rebuilt with the restored sort and "show completed" settings.
+            var wasVisible = _mainWindow.IsVisible;
+            _mainWindow.AllowClose = true;
+            _mainWindow.Close();
+            _mainWindow = null;
+            if (wasVisible)
+            {
+                ShowMainWindow();
+            }
+        }
+        CheckReminders();
     }
 
     private void OnQuickAddClicked(object sender, RoutedEventArgs e) => ShowQuickAdd(null, null);

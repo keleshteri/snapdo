@@ -7,4 +7,6 @@ public sealed record TaskItem(
     DateTimeOffset CreatedAt,
     bool IsDone,
     DateTimeOffset? CompletedAt,
-    TaskSource? Source = null);
+    TaskSource? Source = null,
+    TaskDue? Due = null,
+    DateTimeOffset? RemindedAt = null);
