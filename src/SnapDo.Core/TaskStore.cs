@@ -9,9 +9,9 @@ namespace SnapDo.Core;
 /// The remote_*, sync_error, text_dirty and is_deleted columns are left from the Todoist sync
 /// (v3–v8, removed in v9). They are no longer read; SQLite columns are kept rather than rebuilding the table.
 /// </summary>
-public sealed class TaskStore
+public sealed partial class TaskStore
 {
-    public const int SchemaVersion = 7;
+    public const int SchemaVersion = 8;
 
     private readonly string _connectionString;
 
@@ -127,6 +127,38 @@ public sealed class TaskStore
                 """, tx);
             tx.Commit();
         }
+
+        if (version < 8)
+        {
+            // v8: tasks that mirror ClickUp tasks or Slack threads (external_key), deleted ones that a sync
+            // must not bring back (external_ignore), and the notification Inbox.
+            using var tx = conn.BeginTransaction();
+            AddColumnIfMissing(conn, tx, "external_key", "TEXT NULL");
+            Execute(conn, """
+                CREATE UNIQUE INDEX IF NOT EXISTS ix_tasks_external ON tasks (external_key) WHERE external_key IS NOT NULL;
+                CREATE TABLE IF NOT EXISTS external_ignore (
+                    key        TEXT PRIMARY KEY,
+                    ignored_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS inbox (
+                    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                    source_key  TEXT    NOT NULL UNIQUE,
+                    app_key     TEXT    NOT NULL,
+                    app_name    TEXT    NOT NULL,
+                    title       TEXT    NOT NULL,
+                    body        TEXT    NOT NULL,
+                    context     TEXT    NULL,
+                    link        TEXT    NULL,
+                    thread_key  TEXT    NOT NULL,
+                    arrived_at  TEXT    NOT NULL,
+                    status      INTEGER NOT NULL DEFAULT 0,
+                    task_id     INTEGER NULL
+                );
+                CREATE INDEX IF NOT EXISTS ix_inbox_arrived ON inbox (arrived_at);
+                PRAGMA user_version = 8;
+                """, tx);
+            tx.Commit();
+        }
     }
 
     public int GetSchemaVersion()
@@ -135,7 +167,10 @@ public sealed class TaskStore
         return Convert.ToInt32(Scalar(conn, "PRAGMA user_version;"), CultureInfo.InvariantCulture);
     }
 
-    public TaskItem Add(string text, TaskSource? source = null)
+    public TaskItem Add(string text, TaskSource? source = null) => Add(text, source, null, null);
+
+    /// <summary>Adds a task that mirrors something elsewhere (see <see cref="TaskItem.ExternalKey"/>).</summary>
+    public TaskItem Add(string text, TaskSource? source, string? externalKey, TaskDue? due)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var created = DateTimeOffset.UtcNow;
@@ -147,8 +182,9 @@ public sealed class TaskStore
         using var conn = Open();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO tasks (text, created_at, source_app, source_process, source_exe, source_title, source_url)
-            VALUES ($text, $created, $app, $process, $exe, $title, $url);
+            INSERT INTO tasks (text, created_at, source_app, source_process, source_exe, source_title, source_url,
+                               external_key, due_at, due_has_time, due_remind, remind_at)
+            VALUES ($text, $created, $app, $process, $exe, $title, $url, $key, $due, $hasTime, $remind, $remindAt);
             SELECT last_insert_rowid();
             """;
         cmd.Parameters.AddWithValue("$text", text.Trim());
@@ -158,15 +194,17 @@ public sealed class TaskStore
         cmd.Parameters.AddWithValue("$exe", (object?)source?.ExePath ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$title", (object?)source?.WindowTitle ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$url", (object?)source?.Url ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$key", (object?)externalKey ?? DBNull.Value);
+        AddDueParameters(cmd, due);
         var id = (long)cmd.ExecuteScalar()!;
 
-        return new TaskItem(id, text.Trim(), created, false, null, source);
+        return new TaskItem(id, text.Trim(), created, false, null, source, due, null, externalKey);
     }
 
     private const string SelectColumns = """
         SELECT id, text, created_at, is_done, completed_at,
                source_app, source_process, source_exe, source_title, source_url,
-               due_at, due_has_time, due_remind, reminded_at
+               due_at, due_has_time, due_remind, reminded_at, external_key
         FROM tasks
         """;
 
@@ -174,6 +212,38 @@ public sealed class TaskStore
     public IReadOnlyList<TaskItem> GetAll() => Query($"{SelectColumns} ORDER BY is_done ASC, created_at DESC;");
 
     public TaskItem? Get(long id) => Query($"{SelectColumns} WHERE id = $id;", ("$id", id)).FirstOrDefault();
+
+    public TaskItem? FindByExternalKey(string key) =>
+        Query($"{SelectColumns} WHERE external_key = $key;", ("$key", key)).FirstOrDefault();
+
+    /// <summary>True if the user deleted the task for this key, so syncs and notifications must not add it again.</summary>
+    public bool IsExternalKeyIgnored(string key)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT 1 FROM external_ignore WHERE key = $key;";
+        cmd.Parameters.AddWithValue("$key", key);
+        return cmd.ExecuteScalar() is not null;
+    }
+
+    /// <summary>Changes a task's source (where Open goes).</summary>
+    public void SetSource(long id, TaskSource? source)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE tasks SET source_app = $app, source_process = $process, source_exe = $exe,
+                             source_title = $title, source_url = $url
+            WHERE id = $id;
+            """;
+        cmd.Parameters.AddWithValue("$app", (object?)source?.AppName ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$process", (object?)source?.ProcessName ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$exe", (object?)source?.ExePath ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$title", (object?)source?.WindowTitle ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$url", (object?)source?.Url ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.ExecuteNonQuery();
+    }
 
     /// <summary>Open tasks whose reminder time has come and that haven't been reminded of yet.</summary>
     public IReadOnlyList<TaskItem> GetDueReminders(DateTimeOffset now) =>
@@ -209,7 +279,8 @@ public sealed class TaskStore
                 reader.IsDBNull(4) ? null : ParseDate(reader.GetString(4)),
                 source.IsEmpty ? null : source,
                 due,
-                reader.IsDBNull(13) ? null : ParseDate(reader.GetString(13))));
+                reader.IsDBNull(13) ? null : ParseDate(reader.GetString(13)),
+                NullableString(reader, 14)));
         }
         return items;
     }
@@ -282,10 +353,18 @@ public sealed class TaskStore
             return null;
         }
         using var conn = Open();
+        using var tx = conn.BeginTransaction();
         using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = "DELETE FROM tasks WHERE id = $id;";
         cmd.Parameters.AddWithValue("$id", id);
-        return cmd.ExecuteNonQuery() > 0 ? item : null;
+        var deleted = cmd.ExecuteNonQuery() > 0;
+        if (deleted && item.ExternalKey is { } key)
+        {
+            Ignore(conn, tx, key);
+        }
+        tx.Commit();
+        return deleted ? item : null;
     }
 
     /// <summary>Deletes every completed task ("Clear completed").</summary>
@@ -296,6 +375,10 @@ public sealed class TaskStore
         using var tx = conn.BeginTransaction();
         var done = Query($"{SelectColumns} WHERE is_done = 1;");
         Execute(conn, "DELETE FROM tasks WHERE is_done = 1;", tx);
+        foreach (var key in done.Select(t => t.ExternalKey).OfType<string>())
+        {
+            Ignore(conn, tx, key);
+        }
         tx.Commit();
         return done;
     }
@@ -313,9 +396,10 @@ public sealed class TaskStore
                 INSERT OR REPLACE INTO tasks
                     (id, text, created_at, is_done, completed_at,
                      source_app, source_process, source_exe, source_title, source_url,
-                     due_at, due_has_time, due_remind, remind_at, reminded_at)
+                     due_at, due_has_time, due_remind, remind_at, reminded_at, external_key)
                 VALUES ($id, $text, $created, $done, $completed, $app, $process, $exe, $title, $url,
-                        $due, $hasTime, $remind, $remindAt, $remindedAt);
+                        $due, $hasTime, $remind, $remindAt, $remindedAt, $key);
+                DELETE FROM external_ignore WHERE key = $key;
                 """;
             cmd.Parameters.AddWithValue("$id", t.Id);
             cmd.Parameters.AddWithValue("$text", t.Text);
@@ -329,6 +413,7 @@ public sealed class TaskStore
             cmd.Parameters.AddWithValue("$url", (object?)t.Source?.Url ?? DBNull.Value);
             AddDueParameters(cmd, t.Due);
             cmd.Parameters.AddWithValue("$remindedAt", (object?)t.RemindedAt?.ToString("O") ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$key", (object?)t.ExternalKey ?? DBNull.Value);
             cmd.ExecuteNonQuery();
         }
         tx.Commit();
@@ -358,6 +443,16 @@ public sealed class TaskStore
         cmd.CommandText = "UPDATE tasks SET reminded_at = $when WHERE id = $id;";
         cmd.Parameters.AddWithValue("$when", when.ToString("O"));
         cmd.Parameters.AddWithValue("$id", id);
+        cmd.ExecuteNonQuery();
+    }
+
+    private static void Ignore(SqliteConnection conn, SqliteTransaction tx, string key)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "INSERT OR REPLACE INTO external_ignore (key, ignored_at) VALUES ($key, $at);";
+        cmd.Parameters.AddWithValue("$key", key);
+        cmd.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToString("O"));
         cmd.ExecuteNonQuery();
     }
 

@@ -47,6 +47,62 @@
         </DockPanel>
 
         <Separator Margin="0,18,0,14" />
+        <TextBlock Text="Inbox" FontSize="18" FontWeight="SemiBold" />
+        <TextBlock Opacity="0.7" TextWrapping="Wrap" Margin="0,4,0,8"
+                   Text="Collects the notifications Windows shows from the apps below, so you can make tasks from them. A later notification from the same Slack thread updates its task instead of adding another. Everything stays on this PC; collected notifications are deleted after 7 days." />
+        <CheckBox x:Name="InboxEnabledBox" Content="Collect notifications into the Inbox"
+                  Checked="OnInboxEnabledChanged" Unchecked="OnInboxEnabledChanged" />
+        <TextBlock x:Name="InboxStateText" TextWrapping="Wrap" Margin="0,6,0,0" />
+        <ItemsControl x:Name="InboxAppsList" Margin="0,8,0,0">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <DockPanel Margin="0,0,0,6">
+                        <ComboBox DockPanel.Dock="Right" Width="230" SelectedIndex="{Binding ModeIndex, Mode=TwoWay}"
+                                  AutomationProperties.Name="{Binding Name}">
+                            <ComboBoxItem Content="Ignore" />
+                            <ComboBoxItem Content="Collect in the Inbox" />
+                            <ComboBoxItem Content="Collect and make tasks" />
+                        </ComboBox>
+                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                    </DockPanel>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <Separator Margin="0,18,0,14" />
+        <TextBlock Text="ClickUp" FontSize="18" FontWeight="SemiBold" />
+        <TextBlock Opacity="0.7" TextWrapping="Wrap" Margin="0,4,0,8"
+                   Text="Tasks assigned to you in ClickUp appear in SnapDo and stay up to date (name, due date, done), every 5 minutes. SnapDo only reads; it never changes anything in ClickUp. Add one token per ClickUp account." />
+        <ItemsControl x:Name="ClickUpAccountsList">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Border Margin="0,0,0,8" Padding="10,6" CornerRadius="6" BorderThickness="1" BorderBrush="#887F8C99">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Remove" Padding="10,1" Margin="6,0,0,0" VerticalAlignment="Center"
+                                    Tag="{Binding Id}" Click="OnRemoveClickUpClicked" />
+                            <StackPanel>
+                                <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Details}" Opacity="0.7" FontSize="11" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding Error}" Foreground="#DC2626" FontSize="11" TextWrapping="Wrap"
+                                           Visibility="{Binding ErrorVisibility}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <DockPanel>
+            <Button x:Name="SyncClickUpButton" DockPanel.Dock="Right" Content="Sync now" Padding="10,2" Margin="8,0,0,0" Click="OnSyncClickUpClicked" />
+            <Button x:Name="AddClickUpButton" DockPanel.Dock="Right" Content="Add account" Padding="10,2" Margin="8,0,0,0" Click="OnAddClickUpClicked" />
+            <PasswordBox x:Name="ClickUpTokenBox" VerticalContentAlignment="Center" AutomationProperties.Name="ClickUp API token"
+                         ToolTip="Your personal API token (starts with pk_)" />
+        </DockPanel>
+        <TextBlock TextWrapping="Wrap" Margin="0,6,0,0" FontSize="11">
+            <Run Text="Find your token in ClickUp: avatar → Settings → Apps → API Token." />
+            <Hyperlink Click="OnClickUpTokenHelpClicked">Open that page</Hyperlink>
+        </TextBlock>
+        <TextBlock x:Name="ClickUpMessage" TextWrapping="Wrap" Margin="0,4,0,0" />
+        <Separator Margin="0,18,0,14" />
         <TextBlock Text="Your tasks" FontSize="18" FontWeight="SemiBold" />
         <TextBlock x:Name="BackupInfoText" Opacity="0.7" TextWrapping="Wrap" Margin="0,4,0,8" />
         <WrapPanel>

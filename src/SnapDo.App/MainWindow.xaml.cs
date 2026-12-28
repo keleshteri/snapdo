@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 using SnapDo.App.Capture;
+using SnapDo.App.Inbox;
 using SnapDo.Core;
 
 namespace SnapDo.App;
@@ -23,6 +24,7 @@ public partial class MainWindow : Window
     private readonly Action _showSettings;
     private readonly Action _showUpdate;
     private readonly Action _tasksChanged;
+    private readonly InboxService _inbox;
     private readonly DispatcherTimer _undoTimer;
     private readonly DispatcherTimer _searchTimer;
     private string? _filterKey;
@@ -35,9 +37,11 @@ public partial class MainWindow : Window
     public bool AllowClose { get; set; }
 
     /// <param name="tasksChanged">Called after a change made here, so reminders are rescheduled.</param>
-    public MainWindow(TaskStore store, Func<string> hotkey, Action showSettings, Action showUpdate, Action tasksChanged)
+    public MainWindow(TaskStore store, Func<string> hotkey, Action showSettings, Action showUpdate, Action tasksChanged,
+        InboxService inbox)
     {
         _store = store;
+        _inbox = inbox;
         _hotkey = hotkey;
         _showSettings = showSettings;
         _showUpdate = showUpdate;
@@ -59,7 +63,116 @@ public partial class MainWindow : Window
             _searchTimer.Stop();
             Refresh();
         };
+        _inbox.Changed += OnInboxChanged;
+        Closed += (_, _) => _inbox.Changed -= OnInboxChanged;
+        RefreshInbox();
     }
+
+    // ---- Inbox ------------------------------------------------------------------
+
+    private void OnInboxChanged(object? sender, EventArgs e) => RefreshInbox();
+
+    /// <summary>Shows the Inbox tab.</summary>
+    public void ShowInbox() => Tabs.SelectedItem = InboxTab;
+
+    private void OnTabChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ReferenceEquals(e.OriginalSource, Tabs) && Tabs.SelectedItem == InboxTab)
+        {
+            RefreshInbox();
+        }
+    }
+
+    public void RefreshInbox()
+    {
+        var count = _inbox.NewCount;
+        InboxTab.Header = count > 0 ? $"Inbox ({count})" : "Inbox";
+
+        var state = _inbox.State;
+        InboxSetupPanel.Visibility = state is InboxState.Running ? Visibility.Collapsed : Visibility.Visible;
+        switch (state)
+        {
+            case InboxState.Off:
+                InboxSetupTitle.Text = "Turn notifications into tasks";
+                InboxSetupText.Text = "SnapDo can collect the notifications Slack, Teams, Outlook and ClickUp show on this PC, so you can make "
+                                      + "tasks from them in one click, or automatically. You choose which apps in Settings. "
+                                      + "Everything stays on this PC, and collected notifications are deleted after 7 days.";
+                InboxSetupButton.Content = "Turn on the Inbox";
+                break;
+            case InboxState.Denied:
+                InboxSetupTitle.Text = "Windows hasn't allowed SnapDo to read notifications";
+                InboxSetupText.Text = "Open Windows Settings → Privacy & security → Notifications, turn on notification access "
+                                      + "(and SnapDo, if it's listed), then click Try again.";
+                InboxSetupButton.Content = "Open Windows settings";
+                break;
+            case InboxState.Failing:
+                InboxSetupTitle.Text = "SnapDo can't read notifications right now";
+                InboxSetupText.Text = "It will keep trying. See snapdo.log in %AppData%\\SnapDo for details.";
+                InboxSetupButton.Content = "Try again";
+                break;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var rows = state == InboxState.Off ? [] : _inbox.Items().Select(i => new InboxRow(i, now)).ToList();
+        InboxList.ItemsSource = rows;
+        InboxToolbar.Visibility = state == InboxState.Off ? Visibility.Collapsed : Visibility.Visible;
+        DismissAllButton.IsEnabled = count > 0;
+        InboxStatusText.Text = state == InboxState.Running
+            ? count == 0 ? "Nothing new." : count == 1 ? "1 new notification" : $"{count} new notifications"
+            : string.Empty;
+        InboxEmptyText.Text = "New notifications from the apps you chose appear here.";
+        InboxEmptyText.Visibility = rows.Count == 0 && state == InboxState.Running ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void OnInboxSetupClicked(object sender, RoutedEventArgs e)
+    {
+        switch (_inbox.State)
+        {
+            case InboxState.Off:
+                await _inbox.EnableAsync();
+                break;
+            case InboxState.Denied when InboxSetupButton.Content as string == "Open Windows settings":
+                InboxService.OpenWindowsSettings();
+                InboxSetupButton.Content = "Try again";
+                return;
+            default:
+                await _inbox.StartAsync();
+                break;
+        }
+        RefreshInbox();
+    }
+
+    private void OnInboxMakeTaskClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: InboxRow row })
+        {
+            var outcome = _inbox.MakeTask(row.Item);
+            Refresh();
+            _tasksChanged();
+            InboxStatusText.Text = outcome is null
+                ? "You deleted the task for this before, so it wasn't added again."
+                : outcome.Created ? $"Added “{TaskText.Preview(outcome.Task.Text, 50)}” to your tasks."
+                : $"Updated “{TaskText.Preview(outcome.Task.Text, 50)}”.";
+        }
+    }
+
+    private void OnInboxOpenClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: InboxRow row })
+        {
+            SourceOpener.OpenLink(row.Item.Link);
+        }
+    }
+
+    private void OnInboxDismissClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: InboxRow row })
+        {
+            _inbox.Dismiss(row.Item);
+        }
+    }
+
+    private void OnDismissAllClicked(object sender, RoutedEventArgs e) => _inbox.DismissAll();
 
     private void OnSettingsClicked(object sender, RoutedEventArgs e) => _showSettings();
 

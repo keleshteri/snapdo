@@ -5,6 +5,7 @@ using H.NotifyIcon;
 using H.NotifyIcon.Core;
 using SnapDo.App.Browser;
 using SnapDo.App.Capture;
+using SnapDo.App.Inbox;
 using SnapDo.App.Interop;
 using SnapDo.Core;
 using SnapDo.Core.Browser;
@@ -36,12 +37,14 @@ public partial class App : Application
     private DispatcherTimer? _backupTimer;
 
     /// <summary>What clicking the last tray notification does.</summary>
-    private enum NotificationKind { None, Update, OpenList }
+    private enum NotificationKind { None, Update, OpenList, OpenInbox }
 
     /// <summary>Passed to the new version when SnapDo restarts after updating itself.</summary>
     private const string AfterUpdateArgument = "--after-update";
 
     public TaskStore Store { get; private set; } = null!;
+    public InboxService Inbox { get; private set; } = null!;
+    public ClickUpService ClickUp { get; private set; } = null!;
     public UpdateService Updates { get; private set; } = null!;
 
     /// <summary>Start with Windows; null when the exe path is unknown.</summary>
@@ -129,10 +132,16 @@ public partial class App : Application
             {
                 ShowMainWindow();
             }
+            else if (_notificationKind == NotificationKind.OpenInbox)
+            {
+                ShowMainWindow();
+                _mainWindow?.ShowInbox();
+            }
         };
         Updates.Start();
         StartReminders();
         StartAutoBackup();
+        StartIntegrations();
 
         if (!atSignIn)
         {
@@ -247,6 +256,8 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         Updates?.Dispose();
+        Inbox?.Dispose();
+        ClickUp?.Dispose();
         _captureServer?.Dispose();
         _reminderTimer?.Stop();
         _backupTimer?.Stop();
@@ -561,7 +572,7 @@ public partial class App : Application
                 {
                     ShowUpdateWindow(update);
                 }
-            }, CheckReminders);
+            }, CheckReminders, Inbox);
             _mainWindow.ShowUpdate(Updates.Available);
         }
         _mainWindow.Refresh();
@@ -595,7 +606,7 @@ public partial class App : Application
 
             var item = Store.Add(text, source);
             RefreshMainWindowIfVisible();
-            ShowNotification("Saved to SnapDo âœ“",
+            ShowNotification("Saved to SnapDo ✓",
                 TaskText.Preview(text) + (item.Source is { } s ? $"{Environment.NewLine}from {s.Label}" : string.Empty),
                 NotificationIcon.Info, NotificationKind.OpenList);
             return new BrowserReply(true, "Saved");
@@ -605,6 +616,50 @@ public partial class App : Application
             Log.Error("Saving a browser capture failed", ex);
             return new BrowserReply(false, "Couldn't save the task. See snapdo.log.");
         }
+    }
+
+    // ---- Inbox and ClickUp ----------------------------------------------------
+
+    private void StartIntegrations()
+    {
+        Inbox = new InboxService(Store);
+        Inbox.TasksMade += (_, result) => AnnounceNewTasks(result.Created, result.Updated, "notifications");
+        Inbox.Changed += (_, _) => UpdateInboxMenu();
+        _ = Inbox.StartAsync();
+
+        ClickUp = new ClickUpService(Store);
+        ClickUp.TasksChanged += (_, result) => AnnounceNewTasks(result.Created, result.Updated, "ClickUp");
+        ClickUp.Start();
+    }
+
+    private void UpdateInboxMenu()
+    {
+        if (_trayIcon?.ContextMenu?.Items.OfType<System.Windows.Controls.MenuItem>().FirstOrDefault(i => i.Name == "InboxMenuItem") is { } item)
+        {
+            var count = Inbox.NewCount;
+            item.Header = count > 0 ? $"Inbox ({count})" : "Inbox";
+        }
+    }
+
+    private void OnInboxMenuClicked(object sender, RoutedEventArgs e)
+    {
+        ShowMainWindow();
+        _mainWindow?.ShowInbox();
+    }
+
+    /// <summary>Refreshes the list and says what changed: "2 new tasks from ClickUp".</summary>
+    private void AnnounceNewTasks(IReadOnlyList<TaskItem> created, IReadOnlyList<TaskItem> updated, string from)
+    {
+        RefreshMainWindowIfVisible();
+        CheckReminders();
+        if (created.Count == 0)
+        {
+            return; // Updates happen quietly; they show in the list.
+        }
+        var title = created.Count == 1 ? $"New task from {from}" : $"{created.Count} new tasks from {from}";
+        var message = string.Join(Environment.NewLine, created.Take(3).Select(t => "• " + TaskText.Preview(t.Text, 60)))
+                      + (created.Count > 3 ? $"{Environment.NewLine}and {created.Count - 3} more" : string.Empty);
+        ShowNotification(title, message, NotificationIcon.Info, NotificationKind.OpenList);
     }
 
     // ---- Reminders ----------------------------------------------------------
@@ -632,10 +687,10 @@ public partial class App : Application
             {
                 Store.MarkReminded(task.Id, now);
             }
-            var title = due.Count == 1 ? "â° SnapDo reminder" : $"â° {due.Count} SnapDo reminders";
+            var title = due.Count == 1 ? "⏰ SnapDo reminder" : $"⏰ {due.Count} SnapDo reminders";
             var message = due.Count == 1
                 ? TaskText.Preview(due[0].Text, 100) + $"{Environment.NewLine}Due {due[0].Due!.Describe(now)}"
-                : string.Join(Environment.NewLine, due.Take(4).Select(t => "â€¢ " + TaskText.Preview(t.Text, 50)))
+                : string.Join(Environment.NewLine, due.Take(4).Select(t => "• " + TaskText.Preview(t.Text, 50)))
                   + (due.Count > 4 ? $"{Environment.NewLine}and {due.Count - 4} more" : string.Empty);
             ShowNotification(title, message, NotificationIcon.Info, NotificationKind.OpenList);
             Log.Info($"Reminded of {due.Count} task(s)");
@@ -675,6 +730,8 @@ public partial class App : Application
     public void AfterRestore()
     {
         AppTheme.Apply(AppTheme.Load(Store));
+        _ = Inbox.StartAsync();
+        _ = ClickUp.SyncAllAsync();
         UnregisterHotkeys();
         RegisterHotkeys();
         if (_mainWindow is not null)

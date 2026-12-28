@@ -36,6 +36,26 @@ Right-click selected text and choose **Save to SnapDo** (or **Save to SnapDo and
 
 To set it up: **Settings → Browser extension → Connect browsers**, then in the browser open `chrome://extensions` (or `edge://extensions`), turn on **Developer mode**, click **Load unpacked** and pick the folder Settings shows (`%AppData%\SnapDo\browser\extension`). The extension talks only to SnapDo on your PC, through the browser's native messaging. No website can reach it. **Disconnect** removes the connection; the keys live under `HKCU\Software\Google\Chrome\NativeMessagingHosts` and `HKCU\Software\Microsoft\Edge\NativeMessagingHosts`.
 
+### Inbox: tasks from Slack, Teams, Outlook and other notifications
+
+The **Inbox** tab collects the notifications Windows shows on your PC, so you can turn a message into a task with **+ Task**. It is off until you turn it on (in the Inbox tab or Settings). For each app you choose **Ignore**, **Collect in the Inbox** (the default for Slack, Teams, Outlook and ClickUp) or **Collect and make tasks**, which adds a task for every notification.
+
+- A later notification from the same Slack thread updates its task instead of adding another. **Open** jumps to the Slack message.
+- If you delete a task that came from a notification or ClickUp, SnapDo remembers that and won't add it again.
+- Windows asks you to allow notification access once. If it's off, turn it on in **Windows Settings → Privacy & security → Notifications**. SnapDo only reads; it never dismisses or changes your notifications.
+- Everything stays on your PC. Collected notifications are deleted after 7 days, and turning the Inbox off deletes them straight away.
+- SnapDo only sees notifications Windows records: if an app's notifications are turned off in Windows, there's nothing to collect.
+
+### ClickUp
+
+Add a ClickUp account in **Settings → ClickUp** with your personal API token (ClickUp: avatar → **Settings → Apps → API Token**; it starts with `pk_`). You can add several accounts. Every 5 minutes SnapDo fetches the tasks assigned to you in all their workspaces:
+
+- new open tasks are added, with their due date and a link back to ClickUp;
+- a changed name or due date updates the SnapDo task;
+- a task closed in ClickUp is ticked off in SnapDo. Ticking it off in SnapDo doesn't change ClickUp: SnapDo only reads.
+
+Tokens are encrypted with Windows (DPAPI) for your Windows account, so they can't be read on another PC or by another user. **Remove** deletes the token; tasks already added stay. SnapDo talks only to `api.clickup.com`.
+
 ### Settings
 
 Open **Settings…** from the tray menu or the **Settings** button in the task list.
@@ -44,6 +64,7 @@ Open **Settings…** from the tray menu or the **Settings** button in the task l
 - **Hotkeys** — click a box and press a new shortcut, such as Ctrl+Shift+Space. A shortcut needs Ctrl, Alt or Win with a letter, digit, F-key or a few others; an F-key can also stand alone. If Windows or another app already uses the shortcut, SnapDo says so and keeps the old one. A shortcut that another app owns never reaches SnapDo, so if nothing appears when you press it, pick another. **Reset to defaults** goes back to Ctrl+Alt+T and Ctrl+Alt+Shift+T.
 - **Appearance** — *Match Windows* (the default), *Light* or *Dark*.
 - **Your tasks** — **Back up…** saves everything (tasks and settings) to a file; **Restore…** puts a backup back (SnapDo saves what you have first); **Export to CSV…** writes all tasks as a spreadsheet. SnapDo also keeps a daily copy for the last 7 days in `%AppData%\SnapDo\backups`.
+- **Inbox** and **ClickUp** — see above.
 - **Browser extension** — see above.
 - **Updates** — see below.
 
@@ -71,7 +92,7 @@ your clipboard. Known limits:
 
 ## Requirements
 
-- Windows 10/11
+- Windows 10 (version 1809 or later) or Windows 11
 - [.NET 10 SDK](https://dotnet.microsoft.com/download) (`winget install Microsoft.DotNet.SDK.10`)
 
 ## Run
@@ -130,8 +151,8 @@ The exe isn't code-signed yet, so Windows SmartScreen shows *"Windows protected 
 
 | Path | What it is |
 |---|---|
-| `src/SnapDo.App` | WPF tray app: tray icon, hotkey (`Interop/`), text capture (`Capture/`), popup and list windows |
-| `src/SnapDo.Core` | Task model, SQLite storage and migrations, due dates, search and sort, backups and CSV export, browser native messaging, update checker, text cleanup, window-title and URL rules, capture safety, logging. No UI dependencies |
+| `src/SnapDo.App` | WPF tray app: tray icon, hotkey (`Interop/`), text capture (`Capture/`), Inbox and ClickUp services (`Inbox/`), popup and list windows |
+| `src/SnapDo.Core` | Task model, SQLite storage and migrations, due dates, search and sort, backups and CSV export, browser native messaging, notification Inbox (`Inbox/`), ClickUp client and sync (`ClickUp/`), update checker, text cleanup, window-title and URL rules, capture safety, logging. No UI dependencies |
 | `extension` | The Chrome/Edge extension (Manifest V3). It's built into `SnapDo.exe` and unpacked by Settings |
 | `tests/SnapDo.Tests` | xUnit tests for Core |
 | `build/publish.ps1` | Release build: tests, single-file exe, zip and checksum |
@@ -151,3 +172,4 @@ The exe isn't code-signed yet, so Windows SmartScreen shows *"Windows protected 
 - **v9** — Todoist sync removed: SnapDo is local-only. An older version's saved Todoist token is deleted on first start ✅
 - **v10** — start with Windows (optional) and your own hotkeys, set in Settings ✅
 - **v11** — search, sort, hide/clear completed, undo; due dates and reminders; backups, restore and CSV export; light/dark mode; Chrome/Edge extension; optional code signing ✅
+- **v12** — Inbox: Windows notifications (Slack, Teams, Outlook…) into tasks, with Slack threads kept together; ClickUp accounts (several) synced by API token ✅

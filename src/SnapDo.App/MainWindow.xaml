@@ -20,6 +20,9 @@
             </Border>
         </StackPanel>
 
+        <TabControl x:Name="Tabs" SelectionChanged="OnTabChanged">
+        <TabItem x:Name="TasksTab" Header="Tasks">
+        <DockPanel Margin="0,10,0,0">
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
             <Button DockPanel.Dock="Right" Content="Add" MinWidth="70" Margin="8,0,0,0"
                     Click="OnAddClicked" />
@@ -132,5 +135,69 @@
             <TextBlock x:Name="EmptyText" Visibility="Collapsed" Opacity="0.6" TextWrapping="Wrap" TextAlignment="Center"
                        HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24" IsHitTestVisible="False" />
         </Grid>
+        </DockPanel>
+        </TabItem>
+
+        <TabItem x:Name="InboxTab" Header="Inbox">
+            <DockPanel Margin="0,10,0,0">
+                <!-- Shown when the Inbox is off, or Windows hasn't allowed notification access. -->
+                <Border x:Name="InboxSetupPanel" DockPanel.Dock="Top" Visibility="Collapsed" Padding="14,12" CornerRadius="6"
+                        BorderThickness="1" BorderBrush="#887F8C99">
+                    <StackPanel>
+                        <TextBlock x:Name="InboxSetupTitle" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap" />
+                        <TextBlock x:Name="InboxSetupText" Opacity="0.8" TextWrapping="Wrap" Margin="0,4,0,10" />
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="InboxSetupButton" Padding="12,2" Click="OnInboxSetupClicked" />
+                            <Button Content="Inbox settings…" Padding="12,2" Margin="8,0,0,0" Click="OnSettingsClicked" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <DockPanel x:Name="InboxToolbar" DockPanel.Dock="Top" Margin="0,0,0,8" LastChildFill="False">
+                    <TextBlock x:Name="InboxStatusText" DockPanel.Dock="Left" Opacity="0.7" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <Button x:Name="DismissAllButton" DockPanel.Dock="Right" Content="Dismiss all" Padding="10,2" Click="OnDismissAllClicked" />
+                </DockPanel>
+
+                <Grid>
+                    <ListBox x:Name="InboxList" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                <Setter Property="Padding" Value="8,4" />
+                                <Setter Property="MinHeight" Value="0" />
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="0,3" Opacity="{Binding RowOpacity}">
+                                    <Border DockPanel.Dock="Left" Width="18" Height="18" Margin="0,2,10,0" VerticalAlignment="Top"
+                                            CornerRadius="4" Background="{Binding BadgeBrush}">
+                                        <TextBlock Text="{Binding BadgeLetter}" Foreground="White" FontSize="10" FontWeight="Bold"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <Button DockPanel.Dock="Right" Content="✕" Padding="6,1" Margin="4,0,0,0" VerticalAlignment="Center"
+                                            Tag="{Binding}" ToolTip="Dismiss" AutomationProperties.Name="Dismiss" Click="OnInboxDismissClicked" />
+                                    <Button DockPanel.Dock="Right" Content="Open" Padding="10,1" Margin="6,0,0,0" VerticalAlignment="Center"
+                                            Tag="{Binding}" ToolTip="{Binding OpenToolTip}" Visibility="{Binding OpenVisibility}"
+                                            Click="OnInboxOpenClicked" />
+                                    <Button DockPanel.Dock="Right" Content="+ Task" Padding="10,1" Margin="8,0,0,0" VerticalAlignment="Center"
+                                            Tag="{Binding}" ToolTip="Make this a task (or update the task for this thread)"
+                                            AutomationProperties.Name="Make task"
+                                            Visibility="{Binding MakeTaskVisibility}" Click="OnInboxMakeTaskClicked" />
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Body}" TextWrapping="Wrap" MaxHeight="60" TextTrimming="CharacterEllipsis"
+                                                   Visibility="{Binding BodyVisibility}" />
+                                        <TextBlock Text="{Binding Meta}" Opacity="0.65" FontSize="11" Margin="0,1,0,0" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <TextBlock x:Name="InboxEmptyText" Visibility="Collapsed" Opacity="0.6" TextWrapping="Wrap" TextAlignment="Center"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24" IsHitTestVisible="False" />
+                </Grid>
+            </DockPanel>
+        </TabItem>
+        </TabControl>
     </DockPanel>
 </Window>

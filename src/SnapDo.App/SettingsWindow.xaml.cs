@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
 using SnapDo.App.Browser;
+using SnapDo.App.Inbox;
 using SnapDo.Core;
 
 namespace SnapDo.App;
@@ -35,11 +36,21 @@ public partial class SettingsWindow : Window
         StartWithWindowsBox.IsEnabled = _app.StartWithWindows is not null;
         StartWithWindowsBox.IsChecked = _app.StartWithWindows?.IsEnabled == true;
         ThemeBox.SelectedIndex = (int)AppTheme.Load(_app.Store);
+        InboxEnabledBox.IsChecked = _app.Inbox.Rules.Enabled;
         _settingBoxes = false;
 
         ShowHotkeys();
         ShowBackupInfo();
         ShowBrowserStatus();
+        ShowInbox();
+        ShowClickUp();
+        _app.Inbox.Changed += OnInboxChanged;
+        _app.ClickUp.Synced += OnClickUpSynced;
+        Closed += (_, _) =>
+        {
+            _app.Inbox.Changed -= OnInboxChanged;
+            _app.ClickUp.Synced -= OnClickUpSynced;
+        };
         Closed += (_, _) => _app.ResumeHotkeys();
     }
 
@@ -375,6 +386,127 @@ public partial class SettingsWindow : Window
             // The clipboard is busy; the path is still in the box to copy by hand.
         }
     }
+
+    // ---- Inbox ------------------------------------------------------------
+
+    private void OnInboxChanged(object? sender, EventArgs e) => ShowInboxState();
+
+    private void ShowInbox()
+    {
+        InboxAppsList.ItemsSource = _app.Inbox.KnownApps().Select(a => new InboxAppRow(a, _app.Inbox.Rules)).ToList();
+        InboxAppsList.IsEnabled = _app.Inbox.Rules.Enabled;
+        ShowInboxState();
+    }
+
+    private void ShowInboxState()
+    {
+        InboxStateText.Text = _app.Inbox.State switch
+        {
+            InboxState.Running => "✓ Collecting. New notifications appear in the Inbox tab.",
+            InboxState.Denied => "Windows hasn't allowed notification access: Windows Settings → Privacy & security → Notifications.",
+            InboxState.Failing => "Can't read notifications right now; SnapDo keeps trying.",
+            _ => "Off.",
+        };
+    }
+
+    private async void OnInboxEnabledChanged(object sender, RoutedEventArgs e)
+    {
+        if (_settingBoxes)
+        {
+            return;
+        }
+        if (InboxEnabledBox.IsChecked == true)
+        {
+            await _app.Inbox.EnableAsync();
+        }
+        else
+        {
+            _app.Inbox.Disable();
+        }
+        ShowInbox();
+    }
+
+    // ---- ClickUp ----------------------------------------------------------
+
+    private void OnClickUpSynced(object? sender, EventArgs e) => ShowClickUp();
+
+    private void ShowClickUp()
+    {
+        var accounts = _app.ClickUp.Accounts;
+        ClickUpAccountsList.ItemsSource = accounts.Select(a => new ClickUpAccountRow(a)).ToList();
+        SyncClickUpButton.Visibility = accounts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ShowClickUpMessage(string text, bool error)
+    {
+        ClickUpMessage.Text = text;
+        if (error)
+        {
+            ClickUpMessage.Foreground = ErrorBrush;
+        }
+        else
+        {
+            ClickUpMessage.ClearValue(TextBlock.ForegroundProperty);
+        }
+    }
+
+    private async void OnAddClickUpClicked(object sender, RoutedEventArgs e)
+    {
+        var token = ClickUpTokenBox.Password;
+        AddClickUpButton.IsEnabled = false;
+        ShowClickUpMessage("Checking the token…", error: false);
+        try
+        {
+            var (account, error) = await _app.ClickUp.AddAccountAsync(token);
+            if (account is null)
+            {
+                ShowClickUpMessage(error ?? "Couldn't add the account.", error: true);
+                return;
+            }
+            ClickUpTokenBox.Clear();
+            ShowClickUpMessage($"Added {account.Label}. Tasks assigned to you will appear in your list.", error: false);
+            ShowClickUp();
+        }
+        finally
+        {
+            AddClickUpButton.IsEnabled = true;
+        }
+    }
+
+    private void OnRemoveClickUpClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string id })
+        {
+            return;
+        }
+        var answer = MessageBox.Show(this,
+            "Remove this ClickUp account from SnapDo?\n\nIts saved token is deleted. Tasks it already added stay in your list.",
+            "Remove ClickUp account", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+        if (answer == MessageBoxResult.OK)
+        {
+            _app.ClickUp.RemoveAccount(id);
+            ShowClickUpMessage("Removed.", error: false);
+        }
+    }
+
+    private async void OnSyncClickUpClicked(object sender, RoutedEventArgs e)
+    {
+        SyncClickUpButton.IsEnabled = false;
+        ShowClickUpMessage("Syncing…", error: false);
+        try
+        {
+            await _app.ClickUp.SyncAllAsync();
+            var failed = _app.ClickUp.Accounts.Any(a => a.LastError is not null);
+            ShowClickUpMessage(failed ? "Some accounts couldn't sync; see above." : "Up to date.", error: failed);
+        }
+        finally
+        {
+            SyncClickUpButton.IsEnabled = true;
+        }
+    }
+
+    private void OnClickUpTokenHelpClicked(object sender, RoutedEventArgs e) =>
+        Process.Start(new ProcessStartInfo("https://app.clickup.com/settings/apps") { UseShellExecute = true });
 
     // ---- Updates ----------------------------------------------------------
 
