@@ -12,6 +12,7 @@ public interface ISecretProtector
 }
 
 /// <summary>A connected ClickUp account. The token is stored separately, encrypted.</summary>
+/// <param name="WriteBack">Send changes made in SnapDo (done, name, due date) back to ClickUp.</param>
 public sealed record ClickUpAccount(
     string Id,
     long UserId,
@@ -19,7 +20,8 @@ public sealed record ClickUpAccount(
     string? Email,
     IReadOnlyList<ClickUpWorkspace> Workspaces,
     DateTimeOffset? LastSyncAt = null,
-    string? LastError = null)
+    string? LastError = null,
+    bool WriteBack = true)
 {
     public string Label => Email is null || Email == UserName ? UserName : $"{UserName} ({Email})";
 }
@@ -74,10 +76,20 @@ public sealed class ClickUpAccounts(TaskStore store, ISecretProtector protector)
         }
     }
 
+    /// <summary>Saves what a sync learned (workspaces, time, error) without touching settings changed meanwhile.</summary>
+    public void UpdateSyncState(ClickUpAccount account)
+    {
+        if (All().FirstOrDefault(a => a.Id == account.Id) is { } current)
+        {
+            Update(account with { WriteBack = current.WriteBack });
+        }
+    }
+
     public void Remove(string accountId)
     {
         Write(All().Where(a => a.Id != accountId).ToList());
         store.SetSetting(TokenPrefix + accountId, null);
+        store.ForgetClickUpAccount(accountId);
     }
 
     /// <returns>The token, or null if there is none or it can't be decrypted (e.g. the database came from another PC).</returns>

@@ -9,8 +9,28 @@ namespace SnapDo.Core.ClickUp;
 /// <summary>A ClickUp problem; the message is meant for the user.</summary>
 public sealed class ClickUpException(string message, Exception? inner = null) : Exception(message, inner)
 {
-    /// <summary>True if the token was refused (wrong, revoked or expired).</summary>
+    /// <summary>True if the token was refused (wrong, revoked or expired), or has no access to the item.</summary>
     public bool Unauthorized { get; init; }
+
+    /// <summary>True if the task (or list) doesn't exist any more.</summary>
+    public bool NotFound { get; init; }
+
+    /// <summary>True if ClickUp asked to slow down (rate limit).</summary>
+    public bool RateLimited { get; init; }
+}
+
+/// <summary>A status a list offers. Type is "open", "custom", "done" or "closed".</summary>
+public sealed record ClickUpStatus(string Name, string Type, int OrderIndex)
+{
+    public bool IsClosed => Type is "closed" or "done";
+}
+
+/// <summary>What to change in a ClickUp task; null fields are left alone.</summary>
+/// <param name="ClearDue">Removes the due date (Due must be null).</param>
+public sealed record ClickUpTaskUpdate(string? Name = null, string? Status = null, DateTimeOffset? Due = null,
+    bool DueHasTime = false, bool ClearDue = false)
+{
+    public bool IsEmpty => Name is null && Status is null && Due is null && !ClearDue;
 }
 
 public sealed record ClickUpUser(long Id, string Name, string? Email);
@@ -27,9 +47,10 @@ public sealed record ClickUpTask(
     bool DueHasTime,
     string? Url,
     string? ListName,
-    DateTimeOffset? UpdatedAt);
+    DateTimeOffset? UpdatedAt,
+    string? ListId = null);
 
-/// <summary>Talks to the ClickUp API (v2) with a personal API token. Read-only.</summary>
+/// <summary>Talks to the ClickUp API (v2) with a personal API token.</summary>
 public sealed class ClickUpClient : IDisposable
 {
     public static readonly Uri DefaultApiBase = new("https://api.clickup.com/api/v2/");
@@ -101,6 +122,51 @@ public sealed class ClickUpClient : IDisposable
         return tasks;
     }
 
+    public async Task<ClickUpTask> GetTaskAsync(string taskId, CancellationToken ct = default)
+    {
+        var dto = await SendAsync<TaskDto>(new HttpRequestMessage(HttpMethod.Get, $"task/{Uri.EscapeDataString(taskId)}"), ct);
+        return dto.Id is not null && dto.Name is not null ? ToTask(dto) : throw new ClickUpException("ClickUp sent an unexpected answer.");
+    }
+
+    /// <summary>The statuses a list offers, in board order.</summary>
+    public async Task<IReadOnlyList<ClickUpStatus>> GetListStatusesAsync(string listId, CancellationToken ct = default)
+    {
+        var dto = await SendAsync<ListResponse>(new HttpRequestMessage(HttpMethod.Get, $"list/{Uri.EscapeDataString(listId)}"), ct);
+        return (dto.Statuses ?? []).Where(s => s.Status is not null)
+            .Select(s => new ClickUpStatus(s.Status!, (s.Type ?? "custom").ToLowerInvariant(), s.Orderindex ?? 0))
+            .OrderBy(s => s.OrderIndex).ToList();
+    }
+
+    /// <summary>Changes a task's name, status or due date.</summary>
+    public async Task<ClickUpTask> UpdateTaskAsync(string taskId, ClickUpTaskUpdate update, CancellationToken ct = default)
+    {
+        var body = new Dictionary<string, object?>();
+        if (update.Name is { } name)
+        {
+            body["name"] = name;
+        }
+        if (update.Status is { } status)
+        {
+            body["status"] = status;
+        }
+        if (update.Due is { } due)
+        {
+            body["due_date"] = due.ToUnixTimeMilliseconds();
+            body["due_date_time"] = update.DueHasTime;
+        }
+        else if (update.ClearDue)
+        {
+            body["due_date"] = null;
+            body["due_date_time"] = false;
+        }
+        var request = new HttpRequestMessage(HttpMethod.Put, $"task/{Uri.EscapeDataString(taskId)}")
+        {
+            Content = JsonContent.Create(body),
+        };
+        var dto = await SendAsync<TaskDto>(request, ct);
+        return dto.Id is not null && dto.Name is not null ? ToTask(dto) : throw new ClickUpException("ClickUp sent an unexpected answer.");
+    }
+
     private static ClickUpTask ToTask(TaskDto t)
     {
         DateTimeOffset? due = long.TryParse(t.DueDate, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ms)
@@ -111,7 +177,7 @@ public sealed class ClickUpClient : IDisposable
             : null;
         var type = t.Status?.Type?.ToLowerInvariant();
         return new ClickUpTask(t.Id!, t.Name!.Trim(), t.Status?.Status ?? string.Empty, type is "closed" or "done",
-            due, DueHasTime(due, t.DueDateTime), t.Url, t.List?.Name, updated);
+            due, DueHasTime(due, t.DueDateTime), t.Url, t.List?.Name, updated, t.List?.Id);
     }
 
     /// <summary>
@@ -132,11 +198,18 @@ public sealed class ClickUpClient : IDisposable
         return local != TimeSpan.Zero && local != TimeSpan.FromHours(4);
     }
 
-    private async Task<T> GetAsync<T>(string url, CancellationToken ct)
+    private Task<T> GetAsync<T>(string url, CancellationToken ct) => SendAsync<T>(new HttpRequestMessage(HttpMethod.Get, url), ct);
+
+    private async Task<T> SendAsync<T>(HttpRequestMessage request, CancellationToken ct)
     {
         try
         {
-            using var response = await _http.GetAsync(url, ct);
+            using var _ = request;
+            using var response = await _http.SendAsync(request, ct);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                throw new ClickUpException("ClickUp couldn't find it; it may have been deleted.") { NotFound = true };
+            }
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
                 throw new ClickUpException("ClickUp didn't accept the API token. Check it, or make a new one in ClickUp.")
@@ -146,7 +219,7 @@ public sealed class ClickUpClient : IDisposable
             }
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
             {
-                throw new ClickUpException("ClickUp asked SnapDo to slow down. It will try again later.");
+                throw new ClickUpException("ClickUp asked SnapDo to slow down. It will try again later.") { RateLimited = true };
             }
             if (!response.IsSuccessStatusCode)
             {
@@ -179,5 +252,7 @@ public sealed class ClickUpClient : IDisposable
     private sealed record TaskDto(string? Id, string? Name, StatusDto? Status, string? DueDate, bool? DueDateTime,
         string? Url, NamedDto? List, string? DateUpdated);
     private sealed record StatusDto(string? Status, string? Type);
-    private sealed record NamedDto(string? Name);
+    private sealed record NamedDto(string? Id, string? Name);
+    private sealed record ListResponse(List<ListStatusDto>? Statuses);
+    private sealed record ListStatusDto(string? Status, string? Type, int? Orderindex);
 }

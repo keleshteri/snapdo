@@ -3,9 +3,9 @@ namespace SnapDo.Core.ClickUp;
 public sealed record ClickUpSyncResult(IReadOnlyList<TaskItem> Created, IReadOnlyList<TaskItem> Updated, int Seen);
 
 /// <summary>
-/// One-way sync: ClickUp tasks assigned to you become SnapDo tasks, matched by ClickUp task id, and later
-/// changes (name, due date, done) update them. Nothing is ever written to ClickUp. A ClickUp task deleted in
-/// SnapDo isn't brought back.
+/// ClickUp → SnapDo: tasks assigned to you become SnapDo tasks, matched by ClickUp task id, and later changes
+/// (name, due date, done, reopened) update them. Changes made in SnapDo that are still waiting to be sent
+/// (<see cref="ClickUpPusher"/>) win over what ClickUp says. A ClickUp task deleted in SnapDo isn't brought back.
 /// </summary>
 public sealed class ClickUpSync(TaskStore store)
 {
@@ -30,7 +30,7 @@ public sealed class ClickUpSync(TaskStore store)
             var tasks = await client.GetAssignedTasksAsync(workspace.Id, account.UserId,
                 firstSync ? null : account.LastSyncAt - Overlap, includeClosed: !firstSync, ct);
             seen += tasks.Count;
-            var (c, u) = Apply(tasks, workspace);
+            var (c, u) = Apply(tasks, workspace, account);
             created.AddRange(c);
             updated.AddRange(u);
         }
@@ -39,7 +39,9 @@ public sealed class ClickUpSync(TaskStore store)
     }
 
     /// <summary>Creates or updates SnapDo tasks for these ClickUp tasks.</summary>
-    public (List<TaskItem> Created, List<TaskItem> Updated) Apply(IEnumerable<ClickUpTask> tasks, ClickUpWorkspace workspace)
+    /// <param name="account">The account they came from: remembered so changes can be sent back to it.</param>
+    public (List<TaskItem> Created, List<TaskItem> Updated) Apply(IEnumerable<ClickUpTask> tasks, ClickUpWorkspace workspace,
+        ClickUpAccount? account = null)
     {
         var created = new List<TaskItem>();
         var updated = new List<TaskItem>();
@@ -53,6 +55,10 @@ public sealed class ClickUpSync(TaskStore store)
             }
             var source = new TaskSource("ClickUp", "clickup", null,
                 task.ListName is null ? workspace.Name : $"{task.ListName} ({workspace.Name})", SafeUrl(task.Url));
+            if (account is not null)
+            {
+                store.SetClickUpLink(key, account.Id, task.ListId);
+            }
 
             if (store.FindByExternalKey(key) is not { } existing)
             {
@@ -64,24 +70,33 @@ public sealed class ClickUpSync(TaskStore store)
                 continue;
             }
 
+            // What you changed in SnapDo and hasn't reached ClickUp yet stays as you set it.
+            var pending = store.PendingClickUpFields(key);
             var changed = false;
-            if (existing.Text != text)
+            if (existing.Text != text && !pending.HasFlag(ClickUpFields.Name))
             {
-                store.UpdateText(existing.Id, text);
+                store.UpdateText(existing.Id, text, ChangeOrigin.Sync);
                 changed = true;
             }
             // Keep the user's "Remind me" choice when the date moves.
             var due = DueFor(task, remind: existing.Due?.Remind ?? false);
-            if (due != existing.Due)
+            if (due != existing.Due && !pending.HasFlag(ClickUpFields.Due))
             {
-                store.SetDue(existing.Id, due);
+                store.SetDue(existing.Id, due, ChangeOrigin.Sync);
                 changed = true;
             }
-            // Closed in ClickUp → done here. Ticked off here but still open in ClickUp → stays done (your call).
-            if (task.IsClosed && !existing.IsDone)
+            if (!pending.HasFlag(ClickUpFields.Done))
             {
-                store.SetDone(existing.Id, true);
-                changed = true;
+                if (task.IsClosed && !existing.IsDone)
+                {
+                    store.SetDone(existing.Id, true, ChangeOrigin.Sync);
+                    changed = true;
+                }
+                else if (!task.IsClosed && existing.IsDone && ReopenedInClickUp(task, existing, account))
+                {
+                    store.SetDone(existing.Id, false, ChangeOrigin.Sync);
+                    changed = true;
+                }
             }
             if (existing.Source != source)
             {
@@ -95,6 +110,13 @@ public sealed class ClickUpSync(TaskStore store)
         }
         return (created, updated);
     }
+
+    /// <summary>
+    /// Open in ClickUp but done here: reopen only if the account is two-way (otherwise ticking off in SnapDo is
+    /// SnapDo's own business) and the ClickUp task changed after you ticked it off.
+    /// </summary>
+    private static bool ReopenedInClickUp(ClickUpTask task, TaskItem existing, ClickUpAccount? account) =>
+        account?.WriteBack == true && task.UpdatedAt is { } updated && existing.CompletedAt is { } completed && updated > completed;
 
     private static TaskDue? DueFor(ClickUpTask task, bool remind)
     {

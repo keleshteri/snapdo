@@ -17,11 +17,17 @@ public sealed class InboxAppRow(NotificationApp app, InboxRules rules)
     }
 }
 
-/// <summary>One ClickUp account in Settings.</summary>
-public sealed class ClickUpAccountRow(ClickUpAccount account)
+/// <summary>One ClickUp account in Settings; ticking "Send my changes" saves straight away.</summary>
+public sealed class ClickUpAccountRow(ClickUpAccount account, Action<string, bool> setWriteBack)
 {
     public string Id => account.Id;
     public string Label => account.Label;
+
+    public bool WriteBack
+    {
+        get => account.WriteBack;
+        set => setWriteBack(account.Id, value);
+    }
 
     public string Details
     {

@@ -340,9 +340,13 @@ public partial class MainWindow : Window
         Refresh();
     }
 
+    /// <summary>
+    /// Checked/Unchecked rather than Click, so ticking by keyboard, Narrator or other UI Automation works too. The
+    /// binding also sets IsChecked when rows are built; that matches the task, so it's ignored.
+    /// </summary>
     private void OnTaskToggled(object sender, RoutedEventArgs e)
     {
-        if (sender is CheckBox { Tag: long id } box)
+        if (sender is CheckBox { Tag: long id, DataContext: TaskRow row } box && row.IsDone != (box.IsChecked == true))
         {
             _store.SetDone(id, box.IsChecked == true);
             Refresh();
