@@ -9,7 +9,7 @@
 
         <TextBlock Text="What's new" FontWeight="SemiBold" Margin="0,0,0,4" />
         <TextBox x:Name="NotesBox" IsReadOnly="True" TextWrapping="Wrap" Height="170"
-                 VerticalScrollBarVisibility="Auto" Padding="4" Background="#F6F8FA" BorderBrush="#D0D7DE" />
+                 VerticalScrollBarVisibility="Auto" Padding="4" />
         <TextBlock Margin="0,4,0,0">
             <Hyperlink Click="OnReleasePageClicked">Open the release page</Hyperlink>
         </TextBlock>

@@ -53,7 +53,7 @@ public sealed class TaskStoreMigrationTests : IDisposable
 
         // Editing and deleting (v4) work on old tasks too.
         Assert.True(store.UpdateText(old.Id, "old task, edited"));
-        Assert.True(store.Delete(old.Id));
+        Assert.NotNull(store.Delete(old.Id));
         Assert.Equal("new task", Assert.Single(store.GetAll()).Text);
     }
 

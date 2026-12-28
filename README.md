@@ -2,7 +2,7 @@
 
 Highlight text anywhere on Windows, press a hotkey, and it's on your to-do list.
 
-> **Status: v10.** Hotkey capture, instant save, clipboard fallback, source tracking with icons and filters, editing and deleting tasks, your own hotkeys, start with Windows, and one-click updates. Everything stays on your PC; SnapDo only goes online to check for updates.
+> **Status: v11.** Hotkey capture, instant save, a Chrome/Edge extension, source tracking with icons and filters, search, due dates and reminders, undo, backups and CSV export, light and dark mode, your own hotkeys, start with Windows, and one-click updates. Everything stays on your PC; SnapDo only goes online to check for updates.
 
 ## How to use
 
@@ -19,12 +19,32 @@ Highlight text anywhere on Windows, press a hotkey, and it's on your to-do list.
 
 Open the task list by double-clicking the blue **S** tray icon. Tick tasks off. To change a task, click **✎** (or double-click it, or press **F2**). To remove one, click **🗑** (or select it and press **Delete**).
 
+### The task list
+
+- **Search** (Ctrl+F): type words to find tasks by their text, the app, the page title or the link. Every word must match. Esc clears it.
+- **Sort**: *Newest first*, or *Due date* (soonest first, tasks without a date after them).
+- **Show completed**: untick it to hide finished tasks. **Clear completed** deletes them all at once.
+- **Undo**: deleting a task or clearing completed ones shows an **Undo** bar for 15 seconds (or press Ctrl+Z).
+
+### Due dates and reminders
+
+Open a task with **✎** to give it a due date, with an optional time (*15:00*, *3pm*, *1530*…). **Today**, **Tomorrow** and **Next week** fill it in. Tick **Remind me** to get a Windows notification at that time, or at 9:00 on the day if there's no time. Reminders appear while SnapDo is running; ones missed while it was closed show when it starts. In the list, overdue tasks are red, today's amber and later ones blue, and 🔔 marks a reminder.
+
+### Browser extension (Chrome, Edge, Brave, Vivaldi)
+
+Right-click selected text and choose **Save to SnapDo** (or **Save to SnapDo and edit…**), click the SnapDo toolbar button, or press **Alt+Shift+S** (**Alt+Shift+E** to edit first). It works on pages where the hotkey can't copy and keeps the exact page link. In private windows only the browser name is kept. If SnapDo isn't running, the extension starts it.
+
+To set it up: **Settings → Browser extension → Connect browsers**, then in the browser open `chrome://extensions` (or `edge://extensions`), turn on **Developer mode**, click **Load unpacked** and pick the folder Settings shows (`%AppData%\SnapDo\browser\extension`). The extension talks only to SnapDo on your PC, through the browser's native messaging. No website can reach it. **Disconnect** removes the connection; the keys live under `HKCU\Software\Google\Chrome\NativeMessagingHosts` and `HKCU\Software\Microsoft\Edge\NativeMessagingHosts`.
+
 ### Settings
 
 Open **Settings…** from the tray menu or the **Settings** button in the task list.
 
 - **Start SnapDo when I sign in to Windows** — off until you turn it on. SnapDo then starts quietly in the tray at sign-in, ready for the hotkey. It's stored for your Windows account only, under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. If you move `SnapDo.exe`, the entry follows it the next time you start SnapDo.
 - **Hotkeys** — click a box and press a new shortcut, such as Ctrl+Shift+Space. A shortcut needs Ctrl, Alt or Win with a letter, digit, F-key or a few others; an F-key can also stand alone. If Windows or another app already uses the shortcut, SnapDo says so and keeps the old one. A shortcut that another app owns never reaches SnapDo, so if nothing appears when you press it, pick another. **Reset to defaults** goes back to Ctrl+Alt+T and Ctrl+Alt+Shift+T.
+- **Appearance** — *Match Windows* (the default), *Light* or *Dark*.
+- **Your tasks** — **Back up…** saves everything (tasks and settings) to a file; **Restore…** puts a backup back (SnapDo saves what you have first); **Export to CSV…** writes all tasks as a spreadsheet. SnapDo also keeps a daily copy for the last 7 days in `%AppData%\SnapDo\backups`.
+- **Browser extension** — see above.
 - **Updates** — see below.
 
 ### Where tasks come from
@@ -62,7 +82,7 @@ dotnet run --project src/SnapDo.App
 
 SnapDo lives in the system tray. Closing the window hides it; right-click the tray icon → **Exit** quits.
 
-Data is stored in `%AppData%\SnapDo` (`tasks.db`, plus `snapdo.log` for errors).
+Data is stored in `%AppData%\SnapDo` (`tasks.db`, `snapdo.log` for errors, `backups\` and `browser\`).
 Set `SNAPDO_DATA_DIR` to use a different folder, e.g. for testing.
 
 ## Test
@@ -102,6 +122,8 @@ The version number lives in `Directory.Build.props` (`VersionPrefix`). It shows 
 
 The exe isn't code-signed yet, so Windows SmartScreen shows *"Windows protected your PC"* the first time: **More info**, then **Run anyway**.
 
+**Code signing (ready when you have a certificate):** `.\build\publish.ps1 -CertificatePath C:\keys\snapdo.pfx` (password in `SNAPDO_SIGN_PASSWORD`) or `-CertificateThumbprint <thumbprint>` signs `SnapDo.exe` with `signtool` from the Windows SDK and checks the signature. On GitHub, add the repository secrets `SIGNING_CERT_BASE64` (the .pfx, base64-encoded: `[Convert]::ToBase64String([IO.File]::ReadAllBytes('snapdo.pfx'))`) and `SIGNING_CERT_PASSWORD`, and every release is signed; its notes then drop the SmartScreen warning. Without them, builds are unsigned as before.
+
 **Updating:** from 0.7.0 on, SnapDo checks GitHub for a new release about 20 seconds after it starts and then once a day. When there is one, it shows a notification, an **Update…** banner in the task list and **Update to x.y.z…** in the tray menu. **Update now** downloads the zip for your PC, checks it against the published SHA-256, replaces `SnapDo.exe` and restarts. You can also choose **Later** or **Skip this version**. Turn off the daily check, or check by hand, in Settings → Updates. Only full releases are offered, not pre-releases. Keep `SnapDo.exe` in a folder you can write to (not Program Files), or update by hand: exit SnapDo from the tray, replace `SnapDo.exe`, start it again. Tasks and settings are in `%AppData%\SnapDo` and are kept either way.
 
 ## Project layout
@@ -109,7 +131,8 @@ The exe isn't code-signed yet, so Windows SmartScreen shows *"Windows protected 
 | Path | What it is |
 |---|---|
 | `src/SnapDo.App` | WPF tray app: tray icon, hotkey (`Interop/`), text capture (`Capture/`), popup and list windows |
-| `src/SnapDo.Core` | Task model, SQLite storage and migrations, update checker, text cleanup, window-title and URL rules, capture safety, logging. No UI dependencies |
+| `src/SnapDo.Core` | Task model, SQLite storage and migrations, due dates, search and sort, backups and CSV export, browser native messaging, update checker, text cleanup, window-title and URL rules, capture safety, logging. No UI dependencies |
+| `extension` | The Chrome/Edge extension (Manifest V3). It's built into `SnapDo.exe` and unpacked by Settings |
 | `tests/SnapDo.Tests` | xUnit tests for Core |
 | `build/publish.ps1` | Release build: tests, single-file exe, zip and checksum |
 | `.github/workflows` | CI (`ci.yml`) and GitHub Releases from version tags (`release.yml`) |
@@ -127,3 +150,4 @@ The exe isn't code-signed yet, so Windows SmartScreen shows *"Windows protected 
 - **v8** — built-in updater: checks GitHub Releases, one-click update and restart ✅
 - **v9** — Todoist sync removed: SnapDo is local-only. An older version's saved Todoist token is deleted on first start ✅
 - **v10** — start with Windows (optional) and your own hotkeys, set in Settings ✅
+- **v11** — search, sort, hide/clear completed, undo; due dates and reminders; backups, restore and CSV export; light/dark mode; Chrome/Edge extension; optional code signing ✅

@@ -8,6 +8,11 @@
     <PackageReference Include="H.NotifyIcon.Wpf" Version="2.4.1" />
   </ItemGroup>
 
+  <!-- The browser extension ships inside SnapDo.exe; Settings → Browser extension unpacks it. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\extension\**\*" LogicalName="extension/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
@@ -20,6 +25,8 @@
     <ApplicationIcon>Assets\SnapDo.ico</ApplicationIcon>
     <AssemblyTitle>SnapDo</AssemblyTitle>
     <Description>Highlight text anywhere and turn it into a to-do.</Description>
+    <!-- WPF's Fluent theme (light, dark, follow Windows) is still marked experimental. -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>
 
   <!-- Release packaging: one SnapDo.exe that runs without installing .NET. -->

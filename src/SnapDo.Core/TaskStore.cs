@@ -11,7 +11,7 @@ namespace SnapDo.Core;
 /// </summary>
 public sealed class TaskStore
 {
-    public const int SchemaVersion = 6;
+    public const int SchemaVersion = 7;
 
     private readonly string _connectionString;
 
@@ -110,6 +110,23 @@ public sealed class TaskStore
                 """, tx);
             tx.Commit();
         }
+
+        if (version < 7)
+        {
+            // v7: due dates and reminders. remind_at is UTC in round-trip format, so it compares as text.
+            // Columns are added only if missing, so a database whose version number was set back still opens.
+            using var tx = conn.BeginTransaction();
+            AddColumnIfMissing(conn, tx, "due_at", "TEXT NULL");
+            AddColumnIfMissing(conn, tx, "due_has_time", "INTEGER NOT NULL DEFAULT 0");
+            AddColumnIfMissing(conn, tx, "due_remind", "INTEGER NOT NULL DEFAULT 0");
+            AddColumnIfMissing(conn, tx, "remind_at", "TEXT NULL");
+            AddColumnIfMissing(conn, tx, "reminded_at", "TEXT NULL");
+            Execute(conn, """
+                CREATE INDEX IF NOT EXISTS ix_tasks_remind ON tasks (remind_at) WHERE remind_at IS NOT NULL;
+                PRAGMA user_version = 7;
+                """, tx);
+            tx.Commit();
+        }
     }
 
     public int GetSchemaVersion()
@@ -146,16 +163,32 @@ public sealed class TaskStore
         return new TaskItem(id, text.Trim(), created, false, null, source);
     }
 
-    public IReadOnlyList<TaskItem> GetAll()
+    private const string SelectColumns = """
+        SELECT id, text, created_at, is_done, completed_at,
+               source_app, source_process, source_exe, source_title, source_url,
+               due_at, due_has_time, due_remind, reminded_at
+        FROM tasks
+        """;
+
+    /// <summary>All tasks: open ones newest first, then done ones.</summary>
+    public IReadOnlyList<TaskItem> GetAll() => Query($"{SelectColumns} ORDER BY is_done ASC, created_at DESC;");
+
+    public TaskItem? Get(long id) => Query($"{SelectColumns} WHERE id = $id;", ("$id", id)).FirstOrDefault();
+
+    /// <summary>Open tasks whose reminder time has come and that haven't been reminded of yet.</summary>
+    public IReadOnlyList<TaskItem> GetDueReminders(DateTimeOffset now) =>
+        Query($"{SelectColumns} WHERE is_done = 0 AND reminded_at IS NULL AND remind_at IS NOT NULL AND remind_at <= $now ORDER BY remind_at;",
+            ("$now", Utc(now)));
+
+    private IReadOnlyList<TaskItem> Query(string sql, params (string Name, object Value)[] parameters)
     {
         using var conn = Open();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            SELECT id, text, created_at, is_done, completed_at,
-                   source_app, source_process, source_exe, source_title, source_url
-            FROM tasks
-            ORDER BY is_done ASC, created_at DESC;
-            """;
+        cmd.CommandText = sql;
+        foreach (var (name, value) in parameters)
+        {
+            cmd.Parameters.AddWithValue(name, value);
+        }
 
         var items = new List<TaskItem>();
         using var reader = cmd.ExecuteReader();
@@ -164,17 +197,26 @@ public sealed class TaskStore
             var source = new TaskSource(
                 NullableString(reader, 5), NullableString(reader, 6), NullableString(reader, 7),
                 NullableString(reader, 8), NullableString(reader, 9));
+            var due = reader.IsDBNull(10)
+                ? null
+                : new TaskDue(ParseDate(reader.GetString(10)), reader.GetInt64(11) != 0, reader.GetInt64(12) != 0);
 
             items.Add(new TaskItem(
                 reader.GetInt64(0),
                 reader.GetString(1),
-                DateTimeOffset.Parse(reader.GetString(2), CultureInfo.InvariantCulture),
+                ParseDate(reader.GetString(2)),
                 reader.GetInt64(3) != 0,
-                reader.IsDBNull(4) ? null : DateTimeOffset.Parse(reader.GetString(4), CultureInfo.InvariantCulture),
-                source.IsEmpty ? null : source));
+                reader.IsDBNull(4) ? null : ParseDate(reader.GetString(4)),
+                source.IsEmpty ? null : source,
+                due,
+                reader.IsDBNull(13) ? null : ParseDate(reader.GetString(13))));
         }
         return items;
     }
+
+    private static DateTimeOffset ParseDate(string value) => DateTimeOffset.Parse(value, CultureInfo.InvariantCulture);
+
+    private static string Utc(DateTimeOffset value) => value.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
 
     // ---- Settings ---------------------------------------------------------
 
@@ -230,16 +272,170 @@ public sealed class TaskStore
         return cmd.ExecuteNonQuery() > 0;
     }
 
-    /// <summary>Deletes a task for good.</summary>
-    /// <returns>True if a task was deleted.</returns>
-    public bool Delete(long id)
+    /// <summary>Deletes a task. Keep the returned copy to undo with <see cref="Restore"/>.</summary>
+    /// <returns>The deleted task, or null if there was none.</returns>
+    public TaskItem? Delete(long id)
     {
+        var item = Get(id);
+        if (item is null)
+        {
+            return null;
+        }
         using var conn = Open();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "DELETE FROM tasks WHERE id = $id;";
         cmd.Parameters.AddWithValue("$id", id);
+        return cmd.ExecuteNonQuery() > 0 ? item : null;
+    }
+
+    /// <summary>Deletes every completed task ("Clear completed").</summary>
+    /// <returns>The deleted tasks, for undo.</returns>
+    public IReadOnlyList<TaskItem> DeleteDone()
+    {
+        using var conn = Open();
+        using var tx = conn.BeginTransaction();
+        var done = Query($"{SelectColumns} WHERE is_done = 1;");
+        Execute(conn, "DELETE FROM tasks WHERE is_done = 1;", tx);
+        tx.Commit();
+        return done;
+    }
+
+    /// <summary>Puts deleted tasks back with their ids, dates, sources and due dates (undo).</summary>
+    public void Restore(IEnumerable<TaskItem> items)
+    {
+        using var conn = Open();
+        using var tx = conn.BeginTransaction();
+        foreach (var t in items)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                INSERT OR REPLACE INTO tasks
+                    (id, text, created_at, is_done, completed_at,
+                     source_app, source_process, source_exe, source_title, source_url,
+                     due_at, due_has_time, due_remind, remind_at, reminded_at)
+                VALUES ($id, $text, $created, $done, $completed, $app, $process, $exe, $title, $url,
+                        $due, $hasTime, $remind, $remindAt, $remindedAt);
+                """;
+            cmd.Parameters.AddWithValue("$id", t.Id);
+            cmd.Parameters.AddWithValue("$text", t.Text);
+            cmd.Parameters.AddWithValue("$created", t.CreatedAt.ToString("O"));
+            cmd.Parameters.AddWithValue("$done", t.IsDone ? 1 : 0);
+            cmd.Parameters.AddWithValue("$completed", (object?)t.CompletedAt?.ToString("O") ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$app", (object?)t.Source?.AppName ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$process", (object?)t.Source?.ProcessName ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$exe", (object?)t.Source?.ExePath ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$title", (object?)t.Source?.WindowTitle ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$url", (object?)t.Source?.Url ?? DBNull.Value);
+            AddDueParameters(cmd, t.Due);
+            cmd.Parameters.AddWithValue("$remindedAt", (object?)t.RemindedAt?.ToString("O") ?? DBNull.Value);
+            cmd.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
+
+    /// <summary>Sets or clears (null) a task's due date. A changed due date can remind again.</summary>
+    /// <returns>True if the task exists.</returns>
+    public bool SetDue(long id, TaskDue? due)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE tasks SET due_at = $due, due_has_time = $hasTime, due_remind = $remind,
+                             remind_at = $remindAt, reminded_at = NULL
+            WHERE id = $id;
+            """;
+        AddDueParameters(cmd, due);
+        cmd.Parameters.AddWithValue("$id", id);
         return cmd.ExecuteNonQuery() > 0;
     }
+
+    /// <summary>Records that a task's reminder was shown, so it isn't shown again.</summary>
+    public void MarkReminded(long id, DateTimeOffset when)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE tasks SET reminded_at = $when WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$when", when.ToString("O"));
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.ExecuteNonQuery();
+    }
+
+    private static void AddDueParameters(SqliteCommand cmd, TaskDue? due)
+    {
+        cmd.Parameters.AddWithValue("$due", (object?)due?.At.ToString("O") ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$hasTime", due?.HasTime == true ? 1 : 0);
+        cmd.Parameters.AddWithValue("$remind", due?.Remind == true ? 1 : 0);
+        cmd.Parameters.AddWithValue("$remindAt", due?.ReminderAt is { } at ? Utc(at) : DBNull.Value);
+    }
+
+    // ---- Backup and restore -------------------------------------------------
+
+    /// <summary>Copies the whole database to <paramref name="path"/> (SQLite online backup; safe while in use).</summary>
+    public void BackupTo(string path)
+    {
+        var full = Path.GetFullPath(path);
+        if (Path.GetDirectoryName(full) is { Length: > 0 } dir)
+        {
+            Directory.CreateDirectory(dir);
+        }
+        if (File.Exists(full))
+        {
+            File.Delete(full);
+        }
+        using var source = Open();
+        using var target = new SqliteConnection(ConnectionString(full, SqliteOpenMode.ReadWriteCreate));
+        target.Open();
+        source.BackupDatabase(target);
+    }
+
+    /// <summary>Checks that <paramref name="path"/> is a SnapDo database this version can open.</summary>
+    /// <returns>Null if it is, or why not.</returns>
+    public static string? CheckBackup(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return "The file doesn't exist.";
+        }
+        try
+        {
+            using var conn = new SqliteConnection(ConnectionString(path, SqliteOpenMode.ReadOnly));
+            conn.Open();
+            var tables = Convert.ToInt64(
+                Scalar(conn, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'tasks';"),
+                CultureInfo.InvariantCulture);
+            if (tables == 0)
+            {
+                return "It isn't a SnapDo backup (it has no tasks table).";
+            }
+            var version = Convert.ToInt32(Scalar(conn, "PRAGMA user_version;"), CultureInfo.InvariantCulture);
+            return version > SchemaVersion ? "It was made by a newer SnapDo. Update SnapDo first." : null;
+        }
+        catch (SqliteException ex)
+        {
+            return $"It isn't a SnapDo backup ({ex.Message.TrimEnd('.')}).";
+        }
+    }
+
+    /// <summary>Replaces every task and setting with those in a backup, then brings its schema up to date.</summary>
+    /// <exception cref="InvalidDataException">The file isn't a usable backup.</exception>
+    public void RestoreFrom(string path)
+    {
+        if (CheckBackup(path) is { } problem)
+        {
+            throw new InvalidDataException(problem);
+        }
+        using (var source = new SqliteConnection(ConnectionString(path, SqliteOpenMode.ReadOnly)))
+        using (var target = Open())
+        {
+            source.Open();
+            source.BackupDatabase(target);
+        }
+        Initialize();
+    }
+
+    private static string ConnectionString(string path, SqliteOpenMode mode) =>
+        new SqliteConnectionStringBuilder { DataSource = path, Mode = mode, Pooling = false }.ToString();
 
     private SqliteConnection Open()
     {
@@ -253,6 +449,18 @@ public sealed class TaskStore
         using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;
         return cmd.ExecuteScalar();
+    }
+
+    private static void AddColumnIfMissing(SqliteConnection conn, SqliteTransaction tx, string column, string definition)
+    {
+        using var check = conn.CreateCommand();
+        check.Transaction = tx;
+        check.CommandText = "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = $name;";
+        check.Parameters.AddWithValue("$name", column);
+        if ((long)check.ExecuteScalar()! == 0)
+        {
+            Execute(conn, $"ALTER TABLE tasks ADD COLUMN {column} {definition};", tx);
+        }
     }
 
     private static void Execute(SqliteConnection conn, string sql, SqliteTransaction? tx = null)
