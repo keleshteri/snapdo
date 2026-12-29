@@ -65,10 +65,16 @@ jobs:
       - name: Install Inno Setup
         shell: pwsh
         run: |
-          $found = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe",
-                     "$env:ProgramFiles\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 7\ISCC.exe") | Where-Object { Test-Path $_ }
-          if ($found) { Write-Host "Inno Setup already installed: $($found[0])" }
-          else { choco install innosetup --no-progress -y; if ($LASTEXITCODE -ne 0) { throw 'Installing Inno Setup failed.' } }
+          $candidates = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe",
+                          "$env:ProgramFiles\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 7\ISCC.exe")
+          $found = @($candidates | Where-Object { Test-Path -LiteralPath $_ })
+          if ($found.Count -gt 0) {
+            Write-Host "Inno Setup already installed: $($found[0])"
+          } else {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw 'Installing Inno Setup failed.' }
+          }
+          exit 0
 
       - name: Test and build
         shell: pwsh
