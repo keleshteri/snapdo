@@ -82,10 +82,10 @@ jobs:
           SNAPDO_SIGN_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
           SNAPDO_UPDATE_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
-          $flags = @('-Version', '${{ steps.version.outputs.version }}', '-Runtime', 'win-x64,win-arm64', '-RequireInstaller')
+          $build = @{ Version = '${{ steps.version.outputs.version }}'; Runtime = 'win-x64,win-arm64'; RequireInstaller = $true }
           # A published release must carry signed checksums, or installed copies won't take it as an update.
-          if ('${{ github.event_name }}' -eq 'push') { $flags += '-RequireUpdateSignature' }
-          ./build/publish.ps1 @flags
+          if ('${{ github.event_name }}' -eq 'push') { $build.RequireUpdateSignature = $true }
+          ./build/publish.ps1 @build
 
       - name: Remove code signing certificate
         if: always()
