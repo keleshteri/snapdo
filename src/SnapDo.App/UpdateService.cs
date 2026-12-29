@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using SnapDo.Core;
 using SnapDo.Core.Updates;
 
@@ -131,9 +132,34 @@ public sealed class UpdateService : IDisposable
         var workDir = Path.Combine(Path.GetTempPath(), "SnapDo-update", update.Version);
         var newExe = await _checker.DownloadAsync(update, workDir, progress, ct);
         UpdateInstaller.Replace(exe, newExe);
+        RecordInstalledVersion(exe, update.Version);
         Log.Info($"Installed {update.Version}; restarting");
         TryDelete(workDir);
         return exe;
+    }
+
+    /// <summary>If this copy came from the installer, Settings > Apps shows the new version too.</summary>
+    private static void RecordInstalledVersion(string exe, string version)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(InstalledCopy.UninstallKeyPath, writable: true);
+            if (key is null || !InstalledCopy.IsThisCopy(key.GetValue("InstallLocation") as string, exe))
+            {
+                return; // A copy run from a folder of its own.
+            }
+            key.SetValue("DisplayVersion", version, RegistryValueKind.String);
+            if (AppVersion.TryParse(version, out var parsed) && parsed.Split('.', '-') is [var major, var minor, ..]
+                && int.TryParse(major, out var ma) && int.TryParse(minor, out var mi))
+            {
+                key.SetValue("VersionMajor", ma, RegistryValueKind.DWord);
+                key.SetValue("VersionMinor", mi, RegistryValueKind.DWord);
+            }
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            Log.Error("Couldn't update the version shown in Settings > Apps", ex);
+        }
     }
 
     public static void OpenReleasePage(UpdateInfo update) =>

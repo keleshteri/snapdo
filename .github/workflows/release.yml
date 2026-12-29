@@ -4,7 +4,12 @@ name: Release
 #   git tag v0.6.0
 #   git push origin v0.6.0
 # A tag with a suffix (v0.7.0-beta.1) is published as a pre-release.
-# "Run workflow" in the Actions tab builds the zips without publishing anything.
+# "Run workflow" in the Actions tab builds everything without publishing anything.
+#
+# Secrets:
+#   UPDATE_SIGNING_KEY   required for tagged releases: the release key (PKCS#8 PEM) that signs the checksums.
+#                        SnapDo's updater only installs releases signed with it (see UpdateSignature.cs).
+#   SIGNING_CERT_BASE64, SIGNING_CERT_PASSWORD   optional Authenticode code-signing certificate.
 
 on:
   push:
@@ -17,6 +22,9 @@ on:
 
 permissions:
   contents: write
+  # Build provenance: GitHub signs a statement that each file was built here, from this commit.
+  id-token: write
+  attestations: write
 
 jobs:
   release:
@@ -54,23 +62,46 @@ jobs:
             Write-Host 'No SIGNING_CERT_BASE64 secret: building unsigned.'
           }
 
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $found = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe",
+                     "$env:ProgramFiles\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 7\ISCC.exe") | Where-Object { Test-Path $_ }
+          if ($found) { Write-Host "Inno Setup already installed: $($found[0])" }
+          else { choco install innosetup --no-progress -y; if ($LASTEXITCODE -ne 0) { throw 'Installing Inno Setup failed.' } }
+
       - name: Test and build
         shell: pwsh
         env:
           SNAPDO_SIGN_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
-        run: ./build/publish.ps1 -Version ${{ steps.version.outputs.version }} -Runtime win-x64,win-arm64
+          SNAPDO_UPDATE_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          $flags = @('-Version', '${{ steps.version.outputs.version }}', '-Runtime', 'win-x64,win-arm64', '-RequireInstaller')
+          # A published release must carry signed checksums, or installed copies won't take it as an update.
+          if ('${{ github.event_name }}' -eq 'push') { $flags += '-RequireUpdateSignature' }
+          ./build/publish.ps1 @flags
 
       - name: Remove code signing certificate
         if: always()
         shell: pwsh
         run: if ($env:SNAPDO_SIGN_PFX -and (Test-Path $env:SNAPDO_SIGN_PFX)) { Remove-Item -Force $env:SNAPDO_SIGN_PFX }
 
+      - name: Record build provenance
+        if: github.event_name == 'push'
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            artifacts/*.zip
+            artifacts/*-setup.exe
+
       - uses: actions/upload-artifact@v7
         with:
           name: SnapDo-${{ steps.version.outputs.version }}
           path: |
             artifacts/*.zip
+            artifacts/*-setup.exe
             artifacts/*.sha256
+            artifacts/*.sha256.sig
           if-no-files-found: error
 
       - name: Publish GitHub Release
@@ -84,11 +115,24 @@ jobs:
           $notes = @"
           ## Download
 
-          - **SnapDo-$v-win-x64.zip**: most Windows 10/11 PCs
-          - **SnapDo-$v-win-arm64.zip**: Windows on ARM (Surface Pro X, Snapdragon laptops)
+          **Installer (recommended):** installs for your Windows account only (no admin rights), adds SnapDo to the Start menu and to Settings > Apps, and keeps itself up to date.
+          - **SnapDo-$v-win-x64-setup.exe**: most Windows 10/11 PCs
+          - **SnapDo-$v-win-arm64-setup.exe**: Windows on ARM (Surface Pro X, Snapdragon laptops)
 
-          Unzip and run ``SnapDo.exe``. Nothing to install, and .NET is included. Your tasks stay in ``%AppData%\SnapDo``, so a new version keeps them: exit SnapDo from the tray, replace the exe, start it again.
+          **Portable:** no install. Unzip and run ``SnapDo.exe`` from any folder; it updates itself too.
+          - **SnapDo-$v-win-x64.zip** / **SnapDo-$v-win-arm64.zip**
 
+          .NET is included. Your tasks stay in ``%AppData%\SnapDo``, so updating or reinstalling keeps them. Already have SnapDo? It offers this update itself (tray menu > **Check for updates…**).
+
+          ## Verify your download
+
+          Every file was built by this repository's release workflow, and GitHub records that (build provenance). With the [GitHub CLI](https://cli.github.com):
+
+          ``````
+          gh attestation verify SnapDo-$v-win-x64-setup.exe --repo ${{ github.repository }}
+          ``````
+
+          Each file also has a ``.sha256`` checksum, signed (``.sha256.sig``) with SnapDo's release key. SnapDo's updater refuses any update whose signature doesn't match.
           "@
           if (-not $env:SIGNED) {
             $notes += "`n`nWindows may show *""Windows protected your PC""* because the app isn't code-signed yet. Click **More info**, then **Run anyway**."

@@ -2,7 +2,18 @@
 
 Highlight text anywhere on Windows, press a hotkey, and it's on your to-do list.
 
-> **Status: v11.** Hotkey capture, instant save, a Chrome/Edge extension, source tracking with icons and filters, search, due dates and reminders, undo, backups and CSV export, light and dark mode, your own hotkeys, start with Windows, and one-click updates. Everything stays on your PC; SnapDo only goes online to check for updates.
+> **Status: v14.** Hotkey capture, instant save, a Chrome/Edge extension, source tracking with icons and filters, search, due dates and reminders, undo, backups and CSV export, light and dark mode, your own hotkeys, start with Windows, a notification Inbox, two-way ClickUp, an installer and signed one-click updates. Your tasks stay on your PC; SnapDo goes online only to check for updates and, if you add an account, to sync ClickUp.
+
+## Install
+
+Download from the [latest release](https://github.com/keleshteri/snapdo/releases/latest):
+
+- **Installer (recommended):** `SnapDo-x.y.z-win-x64-setup.exe` (`win-arm64` for Windows on ARM). It installs for your Windows account only, with no admin rights, into `%LocalAppData%\Programs\SnapDo`, and adds SnapDo to the Start menu and to **Settings → Apps**. You can add a desktop shortcut and start SnapDo at sign-in. Uninstall from **Settings → Apps**; it asks whether to delete your tasks too (the default keeps them).
+- **Portable:** `SnapDo-x.y.z-win-x64.zip`. Unzip `SnapDo.exe` into any folder you can write to and run it.
+
+Both update themselves. .NET is included, and your tasks live in `%AppData%\SnapDo`, so updating, reinstalling or switching between the two keeps them.
+
+Until SnapDo is code-signed, Windows may show *"Windows protected your PC"* the first time: **More info**, then **Run anyway**. To check a download is genuine, see [Safe releases](#safe-releases).
 
 ## How to use
 
@@ -96,6 +107,7 @@ your clipboard. Known limits:
 
 - Windows 10 (version 1809 or later) or Windows 11
 - [.NET 10 SDK](https://dotnet.microsoft.com/download) (`winget install Microsoft.DotNet.SDK.10`)
+- For the installer only: [Inno Setup](https://jrsoftware.org/isinfo.php) 6.3 or later (`winget install JRSoftware.InnoSetup`)
 
 ## Run
 
@@ -140,14 +152,22 @@ The version number lives in `Directory.Build.props` (`VersionPrefix`). It shows 
   git push origin v0.6.0
   ```
 
-  The *Release* workflow runs the tests, builds x64 and ARM64 zips, and publishes a GitHub Release with download notes and the changes since the last tag.
+  The *Release* workflow runs the tests, builds x64 and ARM64 zips and installers, signs the checksums, records build provenance and publishes a GitHub Release with download notes and the changes since the last tag.
   A tag like `v0.7.0-beta.1` becomes a pre-release. *Run workflow* on the Release workflow (Actions tab) makes a test build without publishing.
 
 The exe isn't code-signed yet, so Windows SmartScreen shows *"Windows protected your PC"* the first time: **More info**, then **Run anyway**.
 
 **Code signing (ready when you have a certificate):** `.\build\publish.ps1 -CertificatePath C:\keys\snapdo.pfx` (password in `SNAPDO_SIGN_PASSWORD`) or `-CertificateThumbprint <thumbprint>` signs `SnapDo.exe` with `signtool` from the Windows SDK and checks the signature. On GitHub, add the repository secrets `SIGNING_CERT_BASE64` (the .pfx, base64-encoded: `[Convert]::ToBase64String([IO.File]::ReadAllBytes('snapdo.pfx'))`) and `SIGNING_CERT_PASSWORD`, and every release is signed; its notes then drop the SmartScreen warning. Without them, builds are unsigned as before.
 
-**Updating:** from 0.7.0 on, SnapDo checks GitHub for a new release about 20 seconds after it starts and then once a day. When there is one, it shows a notification, an **Update…** banner in the task list and **Update to x.y.z…** in the tray menu. **Update now** downloads the zip for your PC, checks it against the published SHA-256, replaces `SnapDo.exe` and restarts. You can also choose **Later** or **Skip this version**. Turn off the daily check, or check by hand, in Settings → Updates. Only full releases are offered, not pre-releases. Keep `SnapDo.exe` in a folder you can write to (not Program Files), or update by hand: exit SnapDo from the tray, replace `SnapDo.exe`, start it again. Tasks and settings are in `%AppData%\SnapDo` and are kept either way.
+**Updating:** from 0.7.0 on, SnapDo checks GitHub for a new release about 20 seconds after it starts and then once a day. When there is one, it shows a notification, an **Update…** banner in the task list and **Update to x.y.z…** in the tray menu. **Update now** downloads the zip for your PC, checks that its checksum is signed with SnapDo's release key (from 0.14) and matches, replaces `SnapDo.exe` and restarts. An installed copy also updates the version shown in Settings → Apps. You can also choose **Later** or **Skip this version**. Turn off the daily check, or check by hand, in Settings → Updates. Only full releases are offered, not pre-releases. Keep `SnapDo.exe` in a folder you can write to (not Program Files), or update by hand: exit SnapDo from the tray, replace `SnapDo.exe`, start it again. Tasks and settings are in `%AppData%\SnapDo` and are kept either way.
+
+### Safe releases
+
+- **Build provenance:** every zip and installer gets a GitHub attestation, a signed record that it was built by this repository's *Release* workflow from a specific commit. Check a download with the [GitHub CLI](https://cli.github.com): `gh attestation verify SnapDo-0.14.0-win-x64-setup.exe --repo keleshteri/snapdo`.
+- **Signed checksums:** each file has a `.sha256` and a `.sha256.sig`, an ECDSA P-256 signature made with SnapDo's release key. The public half is built into SnapDo (`src/SnapDo.Core/Updates/UpdateSignature.cs`), and the updater refuses an update whose checksum isn't signed with it, so a release file swapped by anyone without the key is never installed. The private key exists only as the repository secret `UPDATE_SIGNING_KEY` and in the maintainer's offline backup. `build/sign-release.cs` does the signing and refuses any other key. Tagged releases fail without the secret.
+- **Code signing (optional, paid):** see above. It's what removes the SmartScreen warning.
+
+If the release key is ever lost or leaked, make a new key, put its public half in `UpdateSignature.cs` and release that version. Installed copies can't verify it, so they need one manual download of that version; later updates work as before.
 
 ## Project layout
 
@@ -157,7 +177,9 @@ The exe isn't code-signed yet, so Windows SmartScreen shows *"Windows protected 
 | `src/SnapDo.Core` | Task model, SQLite storage and migrations, due dates, search and sort, backups and CSV export, browser native messaging, notification Inbox (`Inbox/`), ClickUp client and sync (`ClickUp/`), update checker, text cleanup, window-title and URL rules, capture safety, logging. No UI dependencies |
 | `extension` | The Chrome/Edge extension (Manifest V3). It's built into `SnapDo.exe` and unpacked by Settings |
 | `tests/SnapDo.Tests` | xUnit tests for Core |
-| `build/publish.ps1` | Release build: tests, single-file exe, zip and checksum |
+| `build/publish.ps1` | Release build: tests, single-file exe, zip, installer, checksums and their signatures |
+| `build/sign-release.cs` | Signs the release checksums with the release key (`dotnet run`) |
+| `installer/SnapDo.iss` | The Inno Setup installer (per user, no admin rights) |
 | `.github/workflows` | CI (`ci.yml`) and GitHub Releases from version tags (`release.yml`) |
 
 ## Roadmap
@@ -176,3 +198,4 @@ The exe isn't code-signed yet, so Windows SmartScreen shows *"Windows protected 
 - **v11** — search, sort, hide/clear completed, undo; due dates and reminders; backups, restore and CSV export; light/dark mode; Chrome/Edge extension; optional code signing ✅
 - **v12** — Inbox: Windows notifications (Slack, Teams, Outlook…) into tasks, with Slack threads kept together; ClickUp accounts (several) synced by API token ✅
 - **v13** — two-way ClickUp: done/undone, name and due date changes made in SnapDo are sent back (per account, retried when offline); ticking tasks works with Narrator and other assistive tools ✅
+- **v14** — installer (per user, Start menu, Settings → Apps, clean uninstall); signed update checksums checked by the updater; build provenance for every download ✅
