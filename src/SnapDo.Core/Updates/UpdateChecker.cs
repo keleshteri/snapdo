@@ -9,14 +9,16 @@ using System.Text.Json.Serialization;
 namespace SnapDo.Core.Updates;
 
 /// <summary>A newer release, with the download for this PC.</summary>
-public sealed record UpdateInfo(string Version, string PageUrl, string? Notes, string ZipName, Uri ZipUrl, Uri Sha256Url);
+public sealed record UpdateInfo(string Version, string PageUrl, string? Notes, string ZipName, Uri ZipUrl, Uri Sha256Url,
+    Uri SignatureUrl);
 
 /// <summary>Failure while checking for or downloading an update; the message is meant for the user.</summary>
 public sealed class UpdateException(string message, Exception? inner = null) : Exception(message, inner);
 
 /// <summary>
 /// Looks for a newer SnapDo on GitHub Releases (the latest release, never drafts or pre-releases),
-/// downloads the zip for this PC and checks it against the published SHA-256 before using it.
+/// downloads the zip for this PC and checks it against the published SHA-256, whose signature must verify
+/// with SnapDo's release key (<see cref="UpdateSignature"/>), before using it.
 /// </summary>
 public sealed class UpdateChecker : IDisposable
 {
@@ -30,12 +32,15 @@ public sealed class UpdateChecker : IDisposable
 
     private readonly HttpClient _http;
     private readonly string _repository;
+    private readonly string _publicKey;
 
+    /// <param name="publicKey">The key release checksums must be signed with (tests use their own).</param>
     public UpdateChecker(string currentVersion, HttpMessageHandler? handler = null, Uri? apiBase = null,
-        string repository = DefaultRepository)
+        string repository = DefaultRepository, string publicKey = UpdateSignature.ReleasePublicKey)
     {
         CurrentVersion = currentVersion;
         _repository = repository;
+        _publicKey = publicKey;
         _http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
         _http.BaseAddress = apiBase ?? DefaultApiBase;
         _http.Timeout = TimeSpan.FromMinutes(5);
@@ -92,14 +97,15 @@ public sealed class UpdateChecker : IDisposable
         var zipName = $"SnapDo-{version}-{runtime}.zip";
         var zip = release.Assets?.FirstOrDefault(a => string.Equals(a.Name, zipName, StringComparison.OrdinalIgnoreCase));
         var sha = release.Assets?.FirstOrDefault(a => string.Equals(a.Name, zipName + ".sha256", StringComparison.OrdinalIgnoreCase));
-        if (zip is null || sha is null)
+        var sig = release.Assets?.FirstOrDefault(a => string.Equals(a.Name, zipName + ".sha256.sig", StringComparison.OrdinalIgnoreCase));
+        if (zip is null || sha is null || sig is null)
         {
-            Log.Info($"Release {version} has no {zipName} with a checksum; not offering it.");
+            Log.Info($"Release {version} has no {zipName} with a signed checksum; not offering it.");
             return null;
         }
 
         return new UpdateInfo(version, release.HtmlUrl, release.Body, zipName,
-            new Uri(zip.BrowserDownloadUrl), new Uri(sha.BrowserDownloadUrl));
+            new Uri(zip.BrowserDownloadUrl), new Uri(sha.BrowserDownloadUrl), new Uri(sig.BrowserDownloadUrl));
     }
 
     /// <summary>
@@ -119,7 +125,15 @@ public sealed class UpdateChecker : IDisposable
 
         try
         {
-            var expected = ParseSha256(await _http.GetStringAsync(update.Sha256Url, ct));
+            // The checksum only counts if SnapDo's release key signed it.
+            var checksum = await _http.GetByteArrayAsync(update.Sha256Url, ct);
+            var signature = await _http.GetStringAsync(update.SignatureUrl, ct);
+            if (!UpdateSignature.Verify(checksum, signature, _publicKey))
+            {
+                throw new UpdateException(
+                    "This update isn't signed by SnapDo's release key, so it wasn't installed. Download SnapDo from its release page instead.");
+            }
+            var expected = ParseSha256(System.Text.Encoding.UTF8.GetString(checksum));
 
             using (var response = await _http.GetAsync(update.ZipUrl, HttpCompletionOption.ResponseHeadersRead, ct))
             {
