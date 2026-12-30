@@ -336,10 +336,10 @@ public partial class SettingsWindow : Window
         ConnectBrowserButton.Content = connected ? "Reconnect" : "Connect browsers";
         DisconnectBrowserButton.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
         ExtensionPathBox.Text = BrowserSetup.ExtensionDirectory;
-        // Store buttons appear once the extension is listed (its store IDs are set in NativeHostRegistration).
-        ChromeStoreButton.Visibility = NativeHostRegistration.ChromeWebStoreUrl is null ? Visibility.Collapsed : Visibility.Visible;
-        EdgeStoreButton.Visibility = NativeHostRegistration.EdgeAddonsUrl is null ? Visibility.Collapsed : Visibility.Visible;
-        StoreLinksPanel.Visibility = NativeHostRegistration.ChromeWebStoreUrl is null && NativeHostRegistration.EdgeAddonsUrl is null
+        // Store buttons appear once the extension is listed (their IDs are in apps/extension/store.json).
+        ChromeStoreButton.Visibility = ExtensionStore.Current.ChromeWebStoreUrl is null ? Visibility.Collapsed : Visibility.Visible;
+        EdgeStoreButton.Visibility = ExtensionStore.Current.EdgeAddonsUrl is null ? Visibility.Collapsed : Visibility.Visible;
+        StoreLinksPanel.Visibility = ExtensionStore.Current.ChromeWebStoreUrl is null && ExtensionStore.Current.EdgeAddonsUrl is null
             ? Visibility.Collapsed : Visibility.Visible;
         BrowserStepsPanel.Visibility = connected && (justConnected || BrowserStepsPanel.IsVisible) ? Visibility.Visible : Visibility.Collapsed;
         if (connected && !justConnected && BrowserStepsPanel.Visibility == Visibility.Collapsed)
@@ -381,9 +381,9 @@ public partial class SettingsWindow : Window
 
     private void OnOpenExtensionFolderClicked(object sender, RoutedEventArgs e) => OpenFolder(BrowserSetup.ExtensionDirectory);
 
-    private void OnChromeStoreClicked(object sender, RoutedEventArgs e) => OpenStorePage(NativeHostRegistration.ChromeWebStoreUrl);
+    private void OnChromeStoreClicked(object sender, RoutedEventArgs e) => OpenStorePage(ExtensionStore.Current.ChromeWebStoreUrl);
 
-    private void OnEdgeStoreClicked(object sender, RoutedEventArgs e) => OpenStorePage(NativeHostRegistration.EdgeAddonsUrl);
+    private void OnEdgeStoreClicked(object sender, RoutedEventArgs e) => OpenStorePage(ExtensionStore.Current.EdgeAddonsUrl);
 
     private static void OpenStorePage(Uri? url)
     {

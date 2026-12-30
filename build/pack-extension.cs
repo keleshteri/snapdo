@@ -1,30 +1,26 @@
-#:project ../src/SnapDo.Core/SnapDo.Core.csproj
+#:project ../libs/core/SnapDo.Core.csproj
 
 // Packs the browser extension for the Chrome Web Store and Microsoft Edge Add-ons.
-//   dotnet run build/pack-extension.cs -- <extension folder> <output zip> <version>
+//   dotnet run build/pack-extension.cs -- <extension folder> <output zip>
 // The stores sign extensions themselves, so the "key" that fixes the unpacked extension's ID is left out.
-// The extension's version (manifest.json) must match SnapDo's, without any pre-release suffix.
+// The extension has its own version (manifest.json), bumped whenever its files change (build/extension-version.ps1 checks).
 
 using System.IO.Compression;
 using System.Text.Json;
 using SnapDo.Core.Browser;
 
-if (args.Length != 3)
+if (args.Length != 2)
 {
-    Console.Error.WriteLine("Usage: dotnet run build/pack-extension.cs -- <extension folder> <output zip> <version>");
+    Console.Error.WriteLine("Usage: dotnet run build/pack-extension.cs -- <extension folder> <output zip>");
     return 2;
 }
-var (folder, output, version) = (Path.GetFullPath(args[0]), Path.GetFullPath(args[1]), args[2].Split('-', '+')[0]);
+var (folder, output) = (Path.GetFullPath(args[0]), Path.GetFullPath(args[1]));
 
 var manifest = NativeHostRegistration.StoreManifest(File.ReadAllText(Path.Combine(folder, "manifest.json")));
+string version;
 using (var doc = JsonDocument.Parse(manifest))
 {
-    var manifestVersion = doc.RootElement.GetProperty("version").GetString();
-    if (manifestVersion != version)
-    {
-        Console.Error.WriteLine($"extension/manifest.json says version {manifestVersion}, but this build is {version}.");
-        return 1;
-    }
+    version = doc.RootElement.GetProperty("version").GetString() ?? "";
 }
 
 if (File.Exists(output))
@@ -52,5 +48,5 @@ using (var zip = ZipFile.Open(output, ZipArchiveMode.Create))
         Console.WriteLine($"  {name}");
     }
 }
-Console.WriteLine($"Packed {Path.GetFileName(output)} for the Chrome Web Store and Edge Add-ons.");
+Console.WriteLine($"Packed extension {version} into {Path.GetFileName(output)} for the Chrome Web Store and Edge Add-ons.");
 return 0;

@@ -116,7 +116,7 @@ public sealed class BrowserBridgeTests
     public void ExtensionId_MatchesThePublicKeyInTheExtensionManifest()
     {
         // Chrome derives an unpacked extension's ID from manifest.json's "key": SHA-256, first 16 bytes, hex mapped to a–p.
-        var manifest = Path.Combine(FindRepoRoot(), "extension", "manifest.json");
+        var manifest = Path.Combine(FindRepoRoot(), "apps", "extension", "src", "manifest.json");
         using var doc = JsonDocument.Parse(File.ReadAllText(manifest));
         var key = Convert.FromBase64String(doc.RootElement.GetProperty("key").GetString()!);
         var hash = System.Security.Cryptography.SHA256.HashData(key);
@@ -126,14 +126,60 @@ public sealed class BrowserBridgeTests
     }
 
     [Fact]
-    public void ExtensionVersion_MatchesTheAppVersion()
+    public void ExtensionVersion_IsOneChromeAccepts()
     {
+        // The extension has its own version (build/extension-version.ps1 checks it's bumped when it changes):
+        // one to four dot-separated numbers, as Chrome requires.
         var root = FindRepoRoot();
-        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "extension", "manifest.json")));
-        var props = System.Xml.Linq.XDocument.Load(Path.Combine(root, "Directory.Build.props"));
-        var appVersion = props.Descendants("VersionPrefix").First().Value;
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "apps", "extension", "src", "manifest.json")));
 
-        Assert.Equal(appVersion, doc.RootElement.GetProperty("version").GetString());
+        Assert.Matches(@"^\d+(\.\d+){0,3}$", doc.RootElement.GetProperty("version").GetString());
+    }
+
+    [Fact]
+    public void StoreFile_InTheRepo_IsBuiltIn_AndValid()
+    {
+        var fromRepo = ExtensionStore.Parse(File.ReadAllText(Path.Combine(FindRepoRoot(), "apps", "extension", "store.json")));
+
+        Assert.Equal(fromRepo, ExtensionStore.Current);
+        Assert.NotNull(fromRepo.ChromePublisherId);
+    }
+
+    [Fact]
+    public void StoreFile_ListingIds_BecomeAllowedCallersAndStoreLinks()
+    {
+        var store = ExtensionStore.Parse("""
+            {
+              "chrome": { "publisherId": "e68a0a97-e3de-4372-a80b-adafe85f73fd", "extensionId": "abcdefghijklmnopabcdefghijklmnop" },
+              "edge": { "productId": "11111111-2222-3333-4444-555555555555", "extensionId": "ponmlkjihgfedcbaponmlkjihgfedcba" }
+            }
+            """);
+
+        Assert.Equal("abcdefghijklmnopabcdefghijklmnop", store.ChromeExtensionId);
+        Assert.Equal("https://chromewebstore.google.com/detail/abcdefghijklmnopabcdefghijklmnop", store.ChromeWebStoreUrl!.AbsoluteUri);
+        Assert.Equal("https://microsoftedge.microsoft.com/addons/detail/ponmlkjihgfedcbaponmlkjihgfedcba", store.EdgeAddonsUrl!.AbsoluteUri);
+        Assert.Equal("11111111-2222-3333-4444-555555555555", store.EdgeProductId);
+    }
+
+    [Fact]
+    public void StoreFile_EmptyListings_HaveNoLinks()
+    {
+        var store = ExtensionStore.Parse("""{ "chrome": { "publisherId": null, "extensionId": "" }, "edge": {} }""");
+
+        Assert.Equal(new ExtensionStore(null, null, null, null), store);
+        Assert.Null(store.ChromeWebStoreUrl);
+        Assert.Null(store.EdgeAddonsUrl);
+    }
+
+    [Theory]
+    [InlineData("""{ "chrome": { "extensionId": "not-an-id" } }""")]
+    [InlineData("""{ "chrome": { "extensionId": "ABCDEFGHIJKLMNOPABCDEFGHIJKLMNOP" } }""")]
+    [InlineData("""{ "chrome": { "publisherId": "e68a0a97" } }""")]
+    [InlineData("""{ "edge": { "productId": "x" } }""")]
+    [InlineData("""{ "edge": { "extensionId": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq" } }""")]
+    public void StoreFile_RejectsMalformedIds(string json)
+    {
+        Assert.Throws<FormatException>(() => ExtensionStore.Parse(json));
     }
 
     [Fact]
@@ -150,7 +196,7 @@ public sealed class BrowserBridgeTests
     [Fact]
     public void StoreManifest_DropsOnlyTheKey()
     {
-        var original = File.ReadAllText(Path.Combine(FindRepoRoot(), "extension", "manifest.json"));
+        var original = File.ReadAllText(Path.Combine(FindRepoRoot(), "apps", "extension", "src", "manifest.json"));
         var store = NativeHostRegistration.StoreManifest(original);
 
         using var before = JsonDocument.Parse(original);
@@ -172,7 +218,7 @@ public sealed class BrowserBridgeTests
     public void PrivacyPolicy_ListsEveryExtensionPermission()
     {
         var root = FindRepoRoot();
-        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "extension", "manifest.json")));
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "apps", "extension", "src", "manifest.json")));
         var policy = File.ReadAllText(Path.Combine(root, "PRIVACY.md"));
         foreach (var permission in doc.RootElement.GetProperty("permissions").EnumerateArray())
         {

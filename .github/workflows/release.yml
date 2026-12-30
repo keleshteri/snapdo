@@ -12,6 +12,9 @@ name: Release
 #   SIGNING_CERT_BASE64, SIGNING_CERT_PASSWORD   optional Authenticode code-signing certificate.
 #   WINGET_TOKEN         optional: a GitHub token (classic, public_repo scope) that lets the workflow send each
 #                        new version to winget (a pull request to microsoft/winget-pkgs from your fork).
+#   CHROME_SERVICE_ACCOUNT_KEY   optional: a Google Cloud service account's JSON key, added to the Chrome Web Store
+#                        dashboard, to send new extension versions to the store (apps/extension/README.md).
+#   EDGE_CLIENT_ID, EDGE_API_KEY  optional: Partner Center's Publish API credentials, the same for Edge Add-ons.
 
 on:
   push:
@@ -33,6 +36,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # tags too: the extension is compared with the last release
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
@@ -50,6 +55,13 @@ jobs:
 
       # Code signing is optional: add the repository secrets SIGNING_CERT_BASE64 (the .pfx file,
       # base64-encoded) and SIGNING_CERT_PASSWORD to sign SnapDo.exe. Without them it is built unsigned.
+      # The browser extension has its own version: fail early if it changed without a bump,
+      # and find out whether there's a new version for the stores.
+      - name: Check the extension version
+        id: extension
+        shell: pwsh
+        run: ./build/extension-version.ps1
+
       - name: Load code signing certificate
         shell: pwsh
         env:
@@ -160,6 +172,21 @@ jobs:
       # Sends this version to winget (a pull request to microsoft/winget-pkgs, which Microsoft reviews).
       # Needs the WINGET_TOKEN secret, and SnapDo already listed there: the first version goes in by hand
       # (build/winget-manifest.ps1). A failure here never fails the release.
+      # Sends a new extension version to the Chrome Web Store and Edge Add-ons for review. Only when the extension
+      # changed, and only for stores listed in apps/extension/store.json whose credentials are set.
+      # A failure here never fails the release: upload the zip by hand instead.
+      - name: Send the extension to the stores
+        if: github.event_name == 'push' && steps.version.outputs.prerelease == 'false' && steps.extension.outputs.changed == 'true'
+        continue-on-error: true
+        shell: pwsh
+        env:
+          CHROME_SERVICE_ACCOUNT_KEY: ${{ secrets.CHROME_SERVICE_ACCOUNT_KEY }}
+          EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+          EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
+        run: |
+          dotnet run build/publish-extension.cs -- 'artifacts/SnapDo-${{ steps.version.outputs.version }}-browser-extension.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'Sending the extension to a store failed (see above).' }
+
       - name: Send to winget
         if: github.event_name == 'push' && steps.version.outputs.prerelease == 'false'
         continue-on-error: true

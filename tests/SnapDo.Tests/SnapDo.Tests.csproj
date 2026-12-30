@@ -19,7 +19,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\SnapDo.Core\SnapDo.Core.csproj" />
+    <ProjectReference Include="..\..\libs\core\SnapDo.Core.csproj" />
+    <ProjectReference Include="..\..\libs\stores\SnapDo.Stores.csproj" />
   </ItemGroup>
 
 </Project>

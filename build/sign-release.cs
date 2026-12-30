@@ -1,4 +1,4 @@
-#:project ../src/SnapDo.Core/SnapDo.Core.csproj
+#:project ../libs/core/SnapDo.Core.csproj
 
 // Signs a release's checksum files so SnapDo's updater trusts them (see UpdateSignature in SnapDo.Core).
 //   dotnet run build/sign-release.cs -- <artifacts folder> <version>

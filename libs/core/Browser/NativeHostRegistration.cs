@@ -10,27 +10,17 @@ public static class NativeHostRegistration
 {
     public const string HostName = "com.snapdo.capture";
 
-    /// <summary>The ID of the extension loaded from SnapDo's own folder ("Load unpacked"), fixed by the public key in extension/manifest.json.</summary>
+    /// <summary>The ID of the extension loaded from SnapDo's own folder ("Load unpacked"), fixed by the public key in apps/extension/src/manifest.json.</summary>
     public const string ExtensionId = "mmofhgnmnlaahlcoboebpmpnipadkalj";
 
     /// <summary>
-    /// The ID the Chrome Web Store gave the extension, or null until it's listed there.
-    /// The store signs extensions with its own key, so its copy has a different ID from the unpacked one.
+    /// Every copy of the SnapDo extension allowed to talk to SnapDo.exe: the unpacked one, plus the
+    /// Chrome Web Store and Edge Add-ons listings in apps/extension/store.json. The stores sign
+    /// extensions with their own keys, so each listing has its own ID.
     /// </summary>
-    public static readonly string? ChromeWebStoreId = null;
-
-    /// <summary>The ID Microsoft Edge Add-ons gave the extension, or null until it's listed there.</summary>
-    public static readonly string? EdgeAddonsId = null;
-
-    /// <summary>Every copy of the SnapDo extension allowed to talk to SnapDo.exe.</summary>
     public static IReadOnlyList<string> ExtensionIds { get; } =
-        new[] { ExtensionId, ChromeWebStoreId, EdgeAddonsId }.OfType<string>().Distinct().ToArray();
-
-    public static Uri? ChromeWebStoreUrl =>
-        ChromeWebStoreId is null ? null : new Uri($"https://chromewebstore.google.com/detail/{ChromeWebStoreId}");
-
-    public static Uri? EdgeAddonsUrl =>
-        EdgeAddonsId is null ? null : new Uri($"https://microsoftedge.microsoft.com/addons/detail/{EdgeAddonsId}");
+        new[] { ExtensionId, ExtensionStore.Current.ChromeExtensionId, ExtensionStore.Current.EdgeExtensionId }
+            .OfType<string>().Distinct().ToArray();
 
     /// <summary>Registry keys (under HKCU) Chromium browsers read native hosts from. Brave, Vivaldi and Opera use Chrome's.</summary>
     public static readonly IReadOnlyList<string> RegistryKeys =
@@ -61,7 +51,7 @@ public static class NativeHostRegistration
             string.Equals(args[0].TrimEnd('/'), $"chrome-extension://{id}", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// extension/manifest.json as the stores want it: without "key" (a store signs the extension with its own).
+    /// The extension's manifest.json as the stores want it: without "key" (a store signs the extension with its own).
     /// Everything else stays byte for byte.
     /// </summary>
     public static string StoreManifest(string manifestJson)

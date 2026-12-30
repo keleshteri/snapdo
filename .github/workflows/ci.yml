@@ -10,9 +10,15 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # tags too, for the extension version check
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
+      # A change to the browser extension needs a new extension version (apps/extension/src/manifest.json).
+      - name: Check the extension version
+        shell: pwsh
+        run: ./build/extension-version.ps1
       - run: dotnet restore SnapDo.slnx
       - run: dotnet build SnapDo.slnx --no-restore -c Release
       - run: dotnet test SnapDo.slnx --no-build -c Release
