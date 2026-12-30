@@ -65,14 +65,24 @@ async function capture(tab, action, fallbackText) {
     flash(tab, reply?.ok ? "✓" : "!", reply?.message || "");
   } catch (error) {
     flash(tab, "!", "SnapDo isn't connected");
-    chrome.notifications.create({
+    chrome.notifications.create(NOT_CONNECTED, {
       type: "basic",
       iconUrl: "icons/128.png",
       title: "SnapDo isn't connected to this browser",
-      message: "Open SnapDo, then Settings → Browser extension → Connect browsers. " + (error?.message || ""),
+      message: "This extension works with the SnapDo app for Windows. Have it? Open Settings → Browser extension → " +
+        "Connect browsers. Don't have it? Click here to get it. " + (error?.message || ""),
     });
   }
 }
+
+const NOT_CONNECTED = "snapdo-not-connected";
+
+// Clicking the "not connected" notification opens SnapDo's download page.
+chrome.notifications.onClicked.addListener((id) => {
+  if (id !== NOT_CONNECTED) return;
+  chrome.notifications.clear(id);
+  chrome.tabs.create({ url: "https://github.com/keleshteri/snapdo/releases/latest" });
+});
 
 function flash(tab, badge, title) {
   const tabId = tab?.id;

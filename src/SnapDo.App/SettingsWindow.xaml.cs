@@ -8,6 +8,7 @@ using Microsoft.Win32;
 using SnapDo.App.Browser;
 using SnapDo.App.Inbox;
 using SnapDo.Core;
+using SnapDo.Core.Browser;
 
 namespace SnapDo.App;
 
@@ -335,6 +336,11 @@ public partial class SettingsWindow : Window
         ConnectBrowserButton.Content = connected ? "Reconnect" : "Connect browsers";
         DisconnectBrowserButton.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
         ExtensionPathBox.Text = BrowserSetup.ExtensionDirectory;
+        // Store buttons appear once the extension is listed (its store IDs are set in NativeHostRegistration).
+        ChromeStoreButton.Visibility = NativeHostRegistration.ChromeWebStoreUrl is null ? Visibility.Collapsed : Visibility.Visible;
+        EdgeStoreButton.Visibility = NativeHostRegistration.EdgeAddonsUrl is null ? Visibility.Collapsed : Visibility.Visible;
+        StoreLinksPanel.Visibility = NativeHostRegistration.ChromeWebStoreUrl is null && NativeHostRegistration.EdgeAddonsUrl is null
+            ? Visibility.Collapsed : Visibility.Visible;
         BrowserStepsPanel.Visibility = connected && (justConnected || BrowserStepsPanel.IsVisible) ? Visibility.Visible : Visibility.Collapsed;
         if (connected && !justConnected && BrowserStepsPanel.Visibility == Visibility.Collapsed)
         {
@@ -374,6 +380,18 @@ public partial class SettingsWindow : Window
     }
 
     private void OnOpenExtensionFolderClicked(object sender, RoutedEventArgs e) => OpenFolder(BrowserSetup.ExtensionDirectory);
+
+    private void OnChromeStoreClicked(object sender, RoutedEventArgs e) => OpenStorePage(NativeHostRegistration.ChromeWebStoreUrl);
+
+    private void OnEdgeStoreClicked(object sender, RoutedEventArgs e) => OpenStorePage(NativeHostRegistration.EdgeAddonsUrl);
+
+    private static void OpenStorePage(Uri? url)
+    {
+        if (url is not null)
+        {
+            Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true });
+        }
+    }
 
     private void OnCopyExtensionPathClicked(object sender, RoutedEventArgs e)
     {

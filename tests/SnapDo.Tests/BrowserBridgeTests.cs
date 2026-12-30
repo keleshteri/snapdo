@@ -93,8 +93,9 @@ public sealed class BrowserBridgeTests
         Assert.Equal(NativeHostRegistration.HostName, root.GetProperty("name").GetString());
         Assert.Equal(@"C:\Tools\SnapDo.exe", root.GetProperty("path").GetString());
         Assert.Equal("stdio", root.GetProperty("type").GetString());
-        var origin = Assert.Single(root.GetProperty("allowed_origins").EnumerateArray());
-        Assert.Equal($"chrome-extension://{NativeHostRegistration.ExtensionId}/", origin.GetString());
+        var origins = root.GetProperty("allowed_origins").EnumerateArray().Select(o => o.GetString()).ToArray();
+        Assert.Equal(NativeHostRegistration.ExtensionIds.Select(id => $"chrome-extension://{id}/"), origins);
+        Assert.Contains($"chrome-extension://{NativeHostRegistration.ExtensionId}/", origins);
     }
 
     [Fact]
@@ -133,6 +134,50 @@ public sealed class BrowserBridgeTests
         var appVersion = props.Descendants("VersionPrefix").First().Value;
 
         Assert.Equal(appVersion, doc.RootElement.GetProperty("version").GetString());
+    }
+
+    [Fact]
+    public void EveryExtensionCopy_IsAllowed_AndStoreIdsLookLikeExtensionIds()
+    {
+        Assert.Equal(NativeHostRegistration.ExtensionId, NativeHostRegistration.ExtensionIds[0]);
+        foreach (var id in NativeHostRegistration.ExtensionIds)
+        {
+            Assert.Matches("^[a-p]{32}$", id);
+            Assert.True(NativeHostRegistration.IsAllowedCaller([$"chrome-extension://{id}/"]));
+        }
+    }
+
+    [Fact]
+    public void StoreManifest_DropsOnlyTheKey()
+    {
+        var original = File.ReadAllText(Path.Combine(FindRepoRoot(), "extension", "manifest.json"));
+        var store = NativeHostRegistration.StoreManifest(original);
+
+        using var before = JsonDocument.Parse(original);
+        using var after = JsonDocument.Parse(store);
+        Assert.False(after.RootElement.TryGetProperty("key", out _));
+        var expected = before.RootElement.EnumerateObject().Where(p => p.Name != "key").Select(p => (p.Name, p.Value.GetRawText()));
+        var actual = after.RootElement.EnumerateObject().Select(p => (p.Name, p.Value.GetRawText()));
+        Assert.Equal(expected, actual);
+    }
+
+    [Fact]
+    public void StoreManifest_RefusesAKeyItCannotCleanlyRemove()
+    {
+        Assert.Throws<FormatException>(() => NativeHostRegistration.StoreManifest("{ \"name\": \"x\" }"));
+        Assert.Throws<FormatException>(() => NativeHostRegistration.StoreManifest("{ \"name\": \"x\", \"key\": \"a\" }"));
+    }
+
+    [Fact]
+    public void PrivacyPolicy_ListsEveryExtensionPermission()
+    {
+        var root = FindRepoRoot();
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "extension", "manifest.json")));
+        var policy = File.ReadAllText(Path.Combine(root, "PRIVACY.md"));
+        foreach (var permission in doc.RootElement.GetProperty("permissions").EnumerateArray())
+        {
+            Assert.Contains($"`{permission.GetString()}`", policy);
+        }
     }
 
     private static string FindRepoRoot()

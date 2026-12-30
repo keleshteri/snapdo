@@ -2,7 +2,7 @@
 
 Highlight text anywhere on Windows, press a hotkey, and it's on your to-do list.
 
-> **Status: v14.** Hotkey capture, instant save, a Chrome/Edge extension, source tracking with icons and filters, search, due dates and reminders, undo, backups and CSV export, light and dark mode, your own hotkeys, start with Windows, a notification Inbox, two-way ClickUp, an installer and signed one-click updates. Your tasks stay on your PC; SnapDo goes online only to check for updates and, if you add an account, to sync ClickUp.
+> **Status: v15.** Hotkey capture, instant save, a Chrome/Edge extension, source tracking with icons and filters, search, due dates and reminders, undo, backups and CSV export, light and dark mode, your own hotkeys, start with Windows, a notification Inbox, two-way ClickUp, an installer, signed one-click updates, winget and store-ready packaging. Your tasks stay on your PC; SnapDo goes online only to check for updates and, if you add an account, to sync ClickUp.
 
 ## Install
 
@@ -10,10 +10,11 @@ Download from the [latest release](https://github.com/keleshteri/snapdo/releases
 
 - **Installer (recommended):** `SnapDo-x.y.z-win-x64-setup.exe` (`win-arm64` for Windows on ARM). It installs for your Windows account only, with no admin rights, into `%LocalAppData%\Programs\SnapDo`, and adds SnapDo to the Start menu and to **Settings → Apps**. You can add a desktop shortcut and start SnapDo at sign-in. Uninstall from **Settings → Apps**; it asks whether to delete your tasks too (the default keeps them).
 - **Portable:** `SnapDo-x.y.z-win-x64.zip`. Unzip `SnapDo.exe` into any folder you can write to and run it.
+- **winget** (once SnapDo is listed there): `winget install keleshteri.SnapDo`. This runs the same installer, and `winget upgrade` works too.
 
 Both update themselves. .NET is included, and your tasks live in `%AppData%\SnapDo`, so updating, reinstalling or switching between the two keeps them.
 
-Until SnapDo is code-signed, Windows may show *"Windows protected your PC"* the first time: **More info**, then **Run anyway**. To check a download is genuine, see [Safe releases](#safe-releases).
+SnapDo isn't code-signed (a certificate costs money every year), so Windows SmartScreen may show *"Windows protected your PC"* the first time: **More info**, then **Run anyway**. The warning fades as more people download a release. To check a download is genuine, see [Safe releases](#safe-releases). SnapDo collects nothing about you; see the [privacy policy](PRIVACY.md).
 
 ## How to use
 
@@ -45,7 +46,7 @@ Open a task with **✎** to give it a due date, with an optional time (*15:00*, 
 
 Right-click selected text and choose **Save to SnapDo** (or **Save to SnapDo and edit…**), click the SnapDo toolbar button, or press **Alt+Shift+S** (**Alt+Shift+E** to edit first). It works on pages where the hotkey can't copy and keeps the exact page link. In private windows only the browser name is kept. If SnapDo isn't running, the extension starts it.
 
-To set it up: **Settings → Browser extension → Connect browsers**, then in the browser open `chrome://extensions` (or `edge://extensions`), turn on **Developer mode**, click **Load unpacked** and pick the folder Settings shows (`%AppData%\SnapDo\browser\extension`). The extension talks only to SnapDo on your PC, through the browser's native messaging. No website can reach it. **Disconnect** removes the connection; the keys live under `HKCU\Software\Google\Chrome\NativeMessagingHosts` and `HKCU\Software\Microsoft\Edge\NativeMessagingHosts`.
+To set it up: **Settings → Browser extension → Connect browsers**. Then add the extension: from the Chrome Web Store or Edge Add-ons once it's listed there (Settings shows the buttons), or open `chrome://extensions` (or `edge://extensions`), turn on **Developer mode**, click **Load unpacked** and pick the folder Settings shows (`%AppData%\SnapDo\browser\extension`). SnapDo accepts only its own copies of the extension: the unpacked one and the store listings. The extension talks only to SnapDo on your PC, through the browser's native messaging. No website can reach it. **Disconnect** removes the connection; the keys live under `HKCU\Software\Google\Chrome\NativeMessagingHosts` and `HKCU\Software\Microsoft\Edge\NativeMessagingHosts`.
 
 ### Inbox: tasks from Slack, Teams, Outlook and other notifications
 
@@ -155,6 +156,10 @@ The version number lives in `Directory.Build.props` (`VersionPrefix`). It shows 
   The *Release* workflow runs the tests, builds x64 and ARM64 zips and installers, signs the checksums, records build provenance and publishes a GitHub Release with download notes and the changes since the last tag.
   A tag like `v0.7.0-beta.1` becomes a pre-release. *Run workflow* on the Release workflow (Actions tab) makes a test build without publishing.
 
+Each release also has `SnapDo-<version>-browser-extension.zip`: the extension packed for the Chrome Web Store and Edge Add-ons (`build/pack-extension.cs`). How to list it: [store/README.md](store/README.md).
+
+**winget:** `.\build\winget-manifest.ps1 -Version 0.15.0` writes the manifests for a published release to `artifacts\winget\`. Check them with `winget validate --manifest <folder>`. The first version goes in by hand, as a pull request to [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs). After that, add a repository secret `WINGET_TOKEN` (a classic GitHub token with the `public_repo` scope) and the *Release* workflow sends every new version itself, with [Komac](https://github.com/russellbanks/Komac).
+
 The exe isn't code-signed yet, so Windows SmartScreen shows *"Windows protected your PC"* the first time: **More info**, then **Run anyway**.
 
 **Code signing (ready when you have a certificate):** `.\build\publish.ps1 -CertificatePath C:\keys\snapdo.pfx` (password in `SNAPDO_SIGN_PASSWORD`) or `-CertificateThumbprint <thumbprint>` signs `SnapDo.exe` with `signtool` from the Windows SDK and checks the signature. On GitHub, add the repository secrets `SIGNING_CERT_BASE64` (the .pfx, base64-encoded: `[Convert]::ToBase64String([IO.File]::ReadAllBytes('snapdo.pfx'))`) and `SIGNING_CERT_PASSWORD`, and every release is signed; its notes then drop the SmartScreen warning. Without them, builds are unsigned as before.
@@ -165,7 +170,7 @@ The exe isn't code-signed yet, so Windows SmartScreen shows *"Windows protected 
 
 - **Build provenance:** every zip and installer gets a GitHub attestation, a signed record that it was built by this repository's *Release* workflow from a specific commit. Check a download with the [GitHub CLI](https://cli.github.com): `gh attestation verify SnapDo-0.14.0-win-x64-setup.exe --repo keleshteri/snapdo`.
 - **Signed checksums:** each file has a `.sha256` and a `.sha256.sig`, an ECDSA P-256 signature made with SnapDo's release key. The public half is built into SnapDo (`src/SnapDo.Core/Updates/UpdateSignature.cs`), and the updater refuses an update whose checksum isn't signed with it, so a release file swapped by anyone without the key is never installed. The private key exists only as the repository secret `UPDATE_SIGNING_KEY` and in the maintainer's offline backup. `build/sign-release.cs` does the signing and refuses any other key. Tagged releases fail without the secret.
-- **Code signing (optional, paid):** see above. It's what removes the SmartScreen warning.
+- **Code signing (optional, paid):** see above. It's the only way to remove the SmartScreen warning right away; without it, the warning fades as releases build up a download reputation. If Microsoft Defender ever flags a release by mistake, report it as a false positive at the [Microsoft Security Intelligence submission page](https://www.microsoft.com/wdsi/filesubmission) (free).
 
 If the release key is ever lost or leaked, make a new key, put its public half in `UpdateSignature.cs` and release that version. Installed copies can't verify it, so they need one manual download of that version; later updates work as before.
 
@@ -179,6 +184,10 @@ If the release key is ever lost or leaked, make a new key, put its public half i
 | `tests/SnapDo.Tests` | xUnit tests for Core |
 | `build/publish.ps1` | Release build: tests, single-file exe, zip, installer, checksums and their signatures |
 | `build/sign-release.cs` | Signs the release checksums with the release key (`dotnet run`) |
+| `build/pack-extension.cs` | Packs the extension for the Chrome Web Store and Edge Add-ons |
+| `build/winget-manifest.ps1` | Writes the winget manifests for a published release |
+| `store` | Store listing texts, screenshot and promo tile for the extension |
+| `PRIVACY.md` | Privacy policy (also used by the stores) |
 | `installer/SnapDo.iss` | The Inno Setup installer (per user, no admin rights) |
 | `.github/workflows` | CI (`ci.yml`) and GitHub Releases from version tags (`release.yml`) |
 
@@ -199,3 +208,4 @@ If the release key is ever lost or leaked, make a new key, put its public half i
 - **v12** — Inbox: Windows notifications (Slack, Teams, Outlook…) into tasks, with Slack threads kept together; ClickUp accounts (several) synced by API token ✅
 - **v13** — two-way ClickUp: done/undone, name and due date changes made in SnapDo are sent back (per account, retried when offline); ticking tasks works with Narrator and other assistive tools ✅
 - **v14** — installer (per user, Start menu, Settings → Apps, clean uninstall); signed update checksums checked by the updater; build provenance for every download ✅
+- **v15** — free distribution: winget manifests (sent automatically for each release once listed), the extension packed for the Chrome Web Store and Edge Add-ons (SnapDo accepts the store copies), a privacy policy and store listing ✅

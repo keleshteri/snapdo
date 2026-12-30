@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "SnapDo",
   "description": "Save selected text on any page as a SnapDo task.",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv4ebOjc4TpeW9tl0p9l6+XmSFngUTDXT0u7XWuenif1wfFSmOR5UMvIK9uHRR/0ICvvLKA0yCW6OPPv76XKwaIs0t+Izzr2aTJJJTPQ3NRmTewmn6hj27VKxcwulMMo+EWvMbt/c8s5pDn1myx3NRHilhy4XO0jN8ZmoR5fFylZII4ofouLnmNufnMdFWy8a4VfgIAV4po+mqcuNnWXntXOOO8pESHS5RM7w8lmUKCdpl3imrdmLUlSSGmsoVEahnu1e/RJshTkawHmWKojYw++mLGcsd8LMxhVhrwoNFm+HGt0aFdSx/kmfYQe7gLlUK1/R/q/Qj2DWROJrnAUE7QIDAQAB",
   "minimum_chrome_version": "116",
   "permissions": ["contextMenus", "nativeMessaging", "activeTab", "scripting", "notifications"],

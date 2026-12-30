@@ -177,6 +177,12 @@ $results = foreach ($rid in $Runtime) {
     }
 }
 
+# The browser extension, ready to upload to the Chrome Web Store and Microsoft Edge Add-ons.
+Write-Host 'Packing the browser extension...' -ForegroundColor Cyan
+$extensionZip = Join-Path $artifacts "SnapDo-$Version-browser-extension.zip"
+Invoke-Dotnet @('run', (Join-Path $root 'build\pack-extension.cs'), '--', (Join-Path $root 'extension'), $extensionZip, $Version)
+Write-Checksum $extensionZip | Out-Null
+
 # The updater only installs a release whose checksum is signed with SnapDo's release key.
 if ($env:SNAPDO_UPDATE_KEY) {
     Write-Host 'Signing the checksums with the release key...' -ForegroundColor Cyan

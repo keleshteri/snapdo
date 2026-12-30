@@ -10,6 +10,8 @@ name: Release
 #   UPDATE_SIGNING_KEY   required for tagged releases: the release key (PKCS#8 PEM) that signs the checksums.
 #                        SnapDo's updater only installs releases signed with it (see UpdateSignature.cs).
 #   SIGNING_CERT_BASE64, SIGNING_CERT_PASSWORD   optional Authenticode code-signing certificate.
+#   WINGET_TOKEN         optional: a GitHub token (classic, public_repo scope) that lets the workflow send each
+#                        new version to winget (a pull request to microsoft/winget-pkgs from your fork).
 
 on:
   push:
@@ -128,6 +130,8 @@ jobs:
           **Portable:** no install. Unzip and run ``SnapDo.exe`` from any folder; it updates itself too.
           - **SnapDo-$v-win-x64.zip** / **SnapDo-$v-win-arm64.zip**
 
+          **Browser extension:** SnapDo sets it up from **Settings > Browser extension**. **SnapDo-$v-browser-extension.zip** is the same extension, packed for the Chrome Web Store and Edge Add-ons.
+
           .NET is included. Your tasks stay in ``%AppData%\SnapDo``, so updating or reinstalling keeps them. Already have SnapDo? It offers this update itself (tray menu > **Check for updates…**).
 
           ## Verify your download
@@ -141,8 +145,36 @@ jobs:
           Each file also has a ``.sha256`` checksum, signed (``.sha256.sig``) with SnapDo's release key. SnapDo's updater refuses any update whose signature doesn't match.
           "@
           if (-not $env:SIGNED) {
-            $notes += "`n`nWindows may show *""Windows protected your PC""* because the app isn't code-signed yet. Click **More info**, then **Run anyway**."
+            $notes += "`n`nWindows may show *""Windows protected your PC""* because the app isn't code-signed yet. Click **More info**, then **Run anyway**. The checks above show the file is the one built here."
           }
+          # Once SnapDo is in winget, say so (new versions reach it after Microsoft's review, usually a day or two).
+          gh api repos/microsoft/winget-pkgs/contents/manifests/k/keleshteri/SnapDo --silent 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            $notes = $notes.Replace('## Verify your download', "**winget:** ``winget install keleshteri.SnapDo`` (this version arrives there after Microsoft's review, usually within a day or two).`n`n## Verify your download")
+          }
+          $global:LASTEXITCODE = 0
           $flags = @('--title', "SnapDo $v", '--notes', $notes, '--generate-notes', '--verify-tag')
           if ('${{ steps.version.outputs.prerelease }}' -eq 'true') { $flags += '--prerelease' }
           gh release create '${{ github.ref_name }}' (Get-ChildItem artifacts -File | ForEach-Object FullName) @flags
+
+      # Sends this version to winget (a pull request to microsoft/winget-pkgs, which Microsoft reviews).
+      # Needs the WINGET_TOKEN secret, and SnapDo already listed there: the first version goes in by hand
+      # (build/winget-manifest.ps1). A failure here never fails the release.
+      - name: Send to winget
+        if: github.event_name == 'push' && steps.version.outputs.prerelease == 'false'
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if (-not $env:WINGET_TOKEN) { Write-Host 'No WINGET_TOKEN secret: not sending this version to winget.'; exit 0 }
+          gh api repos/microsoft/winget-pkgs/contents/manifests/k/keleshteri/SnapDo --silent 2>$null
+          if ($LASTEXITCODE -ne 0) { Write-Host 'SnapDo is not in winget yet: send the first version by hand (build/winget-manifest.ps1).'; exit 0 }
+          $komac = Join-Path $env:RUNNER_TEMP 'komac.exe'
+          gh release download v2.17.2 --repo russellbanks/Komac --pattern 'komac-2.17.2-x86_64-pc-windows-msvc.exe' --output $komac
+          if ($LASTEXITCODE -ne 0) { throw 'Downloading Komac failed.' }
+          $v = '${{ steps.version.outputs.version }}'
+          $base = "https://github.com/${{ github.repository }}/releases/download/v$v"
+          & $komac update keleshteri.SnapDo --version $v --urls "$base/SnapDo-$v-win-x64-setup.exe" "$base/SnapDo-$v-win-arm64-setup.exe" --submit --token $env:WINGET_TOKEN
+          if ($LASTEXITCODE -ne 0) { throw "Komac failed (exit code $LASTEXITCODE)." }
