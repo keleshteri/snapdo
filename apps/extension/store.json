@@ -2,7 +2,7 @@
   "$comment": "Store IDs for the SnapDo browser extension. SnapDo accepts messages only from the extensions listed here (plus the unpacked one), and the release workflow publishes to these listings. Fill each one in after the first manual upload; see README.md.",
   "chrome": {
     "publisherId": "e68a0a97-e3de-4372-a80b-adafe85f73fd",
-    "extensionId": null
+    "extensionId": "mnnbmlplcodgbiecfbbkfihbiaifmhij"
   },
   "edge": {
     "productId": null,
