@@ -1,0 +1,20 @@
+<Window x:Class="SnapDo.App.Voice.TranscribeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SnapDo – Voice message" Width="560" Height="420" MinWidth="420" MinHeight="300"
+        WindowStartupLocation="CenterScreen" AllowDrop="True" Drop="OnDrop" DragOver="OnDragOver">
+    <DockPanel Margin="20">
+        <TextBlock x:Name="FileText" DockPanel.Dock="Top" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+        <TextBlock x:Name="StatusText" DockPanel.Dock="Top" Opacity="0.75" TextWrapping="Wrap" Margin="0,4,0,0" />
+        <ProgressBar x:Name="Progress" DockPanel.Dock="Top" Height="4" Margin="0,8,0,0" Maximum="1" />
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0" LastChildFill="False">
+            <Button x:Name="OpenButton" DockPanel.Dock="Left" Content="Another file…" Padding="12,4" Click="OnOpenClicked"
+                    ToolTip="Transcribe another voice message or audio file (or drop it on this window)" />
+            <Button DockPanel.Dock="Right" Content="Close" Padding="12,4" Margin="8,0,0,0" IsCancel="True" Click="OnCloseClicked" />
+            <Button x:Name="CopyButton" DockPanel.Dock="Right" Content="Copy" Padding="12,4" Margin="8,0,0,0" Click="OnCopyClicked" />
+            <Button x:Name="SaveButton" DockPanel.Dock="Right" Content="Save as task" Padding="12,4" Click="OnSaveClicked" IsDefault="True" />
+        </DockPanel>
+        <TextBox x:Name="TranscriptBox" Margin="0,12,0,0" FontSize="14" Padding="6,4" AcceptsReturn="True" TextWrapping="Wrap"
+                 VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Transcript" TextChanged="OnTranscriptChanged" />
+    </DockPanel>
+</Window>

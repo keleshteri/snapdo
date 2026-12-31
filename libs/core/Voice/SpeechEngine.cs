@@ -99,8 +99,28 @@ public sealed unsafe class SpeechEngine(VoiceModels files) : IDisposable
         return found == 1 && VoiceLanguage.Find(Utf8(lang)) is { } language ? (language, p) : null;
     }
 
-    /// <summary>Full-context transcription of finished audio (used when the language changes at the end).</summary>
-    internal string TranscribeAll(ReadOnlySpan<float> audio, VoiceLanguage language)
+    /// <summary>
+    /// A whole recording, such as a voice message: works out the language (from the first 30 seconds) when there
+    /// is more than one, then transcribes it all. Empty text when there is no speech.
+    /// </summary>
+    /// <param name="progress">Share done, 0 to 1, reported about once per second of audio.</param>
+    public (string Text, VoiceLanguage? Language) TranscribeFile(float[] audio, IReadOnlyList<VoiceLanguage> languages,
+        Action<double>? progress = null, CancellationToken cancel = default)
+    {
+        var language = languages[0];
+        if (languages.Count > 1)
+        {
+            if (Detect(audio, languages) is not { } guess)
+            {
+                return (string.Empty, null);
+            }
+            language = guess.Language;
+        }
+        return (TranscribeAll(audio, language, progress, cancel), language);
+    }
+
+    /// <summary>Full-context transcription of finished audio (used when the language changes at the end, and for files).</summary>
+    internal string TranscribeAll(ReadOnlySpan<float> audio, VoiceLanguage language, Action<double>? progress = null, CancellationToken cancel = default)
     {
         var err = stackalloc byte[512];
         var file = tinyasr_file_new(Recognizer(language), language.Code, 0, err, 512);
@@ -115,6 +135,8 @@ public sealed unsafe class SpeechEngine(VoiceModels files) : IDisposable
             {
                 for (var i = 0; i < audio.Length; i += SampleRate)
                 {
+                    cancel.ThrowIfCancellationRequested();
+                    progress?.Invoke((double)i / audio.Length);
                     tinyasr_file_push(file, a + i, (nuint)Math.Min(SampleRate, audio.Length - i));
                     for (string? json; (json = Utf8(tinyasr_file_next(file))) != null;)
                     {

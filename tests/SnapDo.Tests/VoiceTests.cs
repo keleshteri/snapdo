@@ -320,7 +320,19 @@ public sealed class VoiceTests : IDisposable
             var text = utterance.Finish();
             Assert.Equal(expected, utterance.Language);
             Assert.Contains(phrase, text, StringComparison.OrdinalIgnoreCase);
+
+            // The same clip as a whole recording (a voice message), with progress.
+            var reported = new List<double>();
+            var (fileText, fileLanguage) = engine.TranscribeFile(audio, VoiceLanguage.All, reported.Add);
+            Assert.Equal(expected, fileLanguage);
+            Assert.Contains(phrase, fileText, StringComparison.OrdinalIgnoreCase);
+            Assert.NotEmpty(reported);
+            Assert.All(reported, p => Assert.InRange(p, 0, 1));
         }
+
+        Assert.Equal((string.Empty, (VoiceLanguage?)null), engine.TranscribeFile(new float[16000 * 3], VoiceLanguage.All));
+        Assert.Throws<OperationCanceledException>(() =>
+            engine.TranscribeFile(new float[16000 * 3], [VoiceLanguage.English], null, new CancellationToken(canceled: true)));
 
         using var silence = engine.Start([VoiceLanguage.English, VoiceLanguage.German]);
         silence.Push(new float[16000 * 2]);

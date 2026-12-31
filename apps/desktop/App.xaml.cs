@@ -29,6 +29,7 @@ public partial class App : Application
     private GlobalHotkey? _quickSaveHotkey;
     private GlobalHotkey? _voiceHotkey;
     private GlobalHotkey? _typingHotkey;
+    private MouseButtonHook? _mouseHook;
     private readonly DictationSpacing _spacing = new();
     private ClipboardWatcher? _clipboard;
     private MainWindow? _mainWindow;
@@ -273,6 +274,7 @@ public partial class App : Application
         _quickSaveHotkey?.Dispose();
         _voiceHotkey?.Dispose();
         _typingHotkey?.Dispose();
+        _mouseHook?.Dispose();
         Voice?.Dispose();
         _clipboard?.Dispose();
         _trayIcon?.Dispose();
@@ -297,6 +299,7 @@ public partial class App : Application
         var voice = Voice.Settings;
         _voiceHotkey = voice.Enabled ? TryRegisterHotkey(VoiceHotkey, OnVoiceHotkeyPressed, errors) : null;
         _typingHotkey = voice is { Enabled: true, Typing: true } ? TryRegisterHotkey(TypingHotkey, OnTypingHotkeyPressed, errors) : null;
+        _mouseHook = voice.Enabled && voice.MouseButton != VoiceMouseButton.None ? TryWatchMouseButton(voice.MouseButton, errors) : null;
         if (errors.Count > 0)
         {
             ShowNotification("SnapDo", string.Join("\n", errors) + "\nChoose another in Settings.", NotificationIcon.Warning);
@@ -310,6 +313,8 @@ public partial class App : Application
         _quickSaveHotkey?.Dispose();
         _voiceHotkey?.Dispose();
         _typingHotkey?.Dispose();
+        _mouseHook?.Dispose();
+        _mouseHook = null;
         _hotkey = null;
         _quickSaveHotkey = null;
         _voiceHotkey = null;
@@ -321,7 +326,7 @@ public partial class App : Application
 
     public void ResumeHotkeys()
     {
-        if (_hotkey is null && _quickSaveHotkey is null && _voiceHotkey is null && _typingHotkey is null)
+        if (_hotkey is null && _quickSaveHotkey is null && _voiceHotkey is null && _typingHotkey is null && _mouseHook is null)
         {
             RegisterHotkeys();
         }
@@ -361,6 +366,7 @@ public partial class App : Application
         _quickSaveHotkey = newSave;
         _voiceHotkey = newVoice;
         _typingHotkey = newTyping;
+        _mouseHook = settings.Enabled && settings.MouseButton != VoiceMouseButton.None ? TryWatchMouseButton(settings.MouseButton, errors) : null;
         Store.SetSetting(HotkeyGesture.AddSettingKey, add == HotkeyGesture.DefaultAdd ? null : add.ToString());
         Store.SetSetting(HotkeyGesture.SaveSettingKey, save == HotkeyGesture.DefaultSave ? null : save.ToString());
         Store.SetSetting(VoiceSettings.HotkeyKey, voice == VoiceSettings.DefaultHotkey ? null : voice.ToString());
@@ -384,6 +390,33 @@ public partial class App : Application
             quickAdd.InputGestureText = _hotkey?.DisplayName ?? string.Empty;
         }
         _mainWindow?.Refresh();
+    }
+
+    private MouseButtonHook? TryWatchMouseButton(VoiceMouseButton button, List<string> errors)
+    {
+        try
+        {
+            var hook = new MouseButtonHook(button);
+            var trigger = new VoiceTrigger(MouseButtonHook.Describe(button), () => hook.IsDown);
+            hook.Pressed += (_, _) =>
+            {
+                if (Voice.Settings.MouseTypes)
+                {
+                    StartVoiceTyping(trigger);
+                }
+                else
+                {
+                    StartVoiceTask(trigger);
+                }
+            };
+            return hook;
+        }
+        catch (InvalidOperationException ex)
+        {
+            Log.Error("Mouse button hook failed", ex);
+            errors.Add(ex.Message);
+            return null;
+        }
     }
 
     private static GlobalHotkey? TryRegisterHotkey(HotkeyGesture gesture, EventHandler onPressed, List<string> errors)
@@ -475,12 +508,14 @@ public partial class App : Application
         RegisterHotkeys();
     }
 
-    /// <summary>The voice hotkey: listen, then save what was said as a task (or open it in the popup).</summary>
-    private async void OnVoiceHotkeyPressed(object? sender, EventArgs e)
+    private void OnVoiceHotkeyPressed(object? sender, EventArgs e) => StartVoiceTask(VoiceTrigger.Key(VoiceHotkey));
+
+    /// <summary>The voice task hotkey (or mouse button): listen, then save what was said as a task (or open it in the popup).</summary>
+    private async void StartVoiceTask(VoiceTrigger trigger)
     {
         if (Voice.IsListening)
         {
-            _ = Voice.HotkeyPressedAsync(VoiceHotkey); // tap mode: this press finishes the recording
+            _ = Voice.TriggerPressedAsync(trigger); // tap mode: this press finishes the recording
             return;
         }
         if (Voice.SetupProblem() is { } problem)
@@ -509,7 +544,7 @@ public partial class App : Application
 
         try
         {
-            var result = await Voice.HotkeyPressedAsync(VoiceHotkey);
+            var result = await Voice.TriggerPressedAsync(trigger);
             if (result is null)
             {
                 return;
@@ -545,9 +580,60 @@ public partial class App : Application
         }
     }
 
+    private TranscribeWindow? _transcribe;
+
+    private void OnTranscribeMenuClicked(object sender, RoutedEventArgs e) => ShowTranscribe();
+
+    /// <summary>Opens the voice message window: for this file, or asking for one.</summary>
+    internal void ShowTranscribe(string? path = null)
+    {
+        if (Voice.SetupProblem() is { } problem)
+        {
+            ShowNotification("Voice input isn't ready", problem + " Finish setting it up in Settings → Voice.", NotificationIcon.Warning);
+            ShowSettings();
+            return;
+        }
+        var window = _transcribe;
+        if (window is null)
+        {
+            window = _transcribe = new TranscribeWindow(this);
+            window.Closed += (_, _) => _transcribe = null;
+            if (path is null && !window.ChooseFile())
+            {
+                window.Close();
+                return;
+            }
+            window.Show();
+        }
+        else
+        {
+            window.Show();
+            window.Activate();
+            if (path is null)
+            {
+                window.ChooseFile();
+            }
+        }
+        if (path is not null)
+        {
+            _ = window.TranscribeAsync(path);
+        }
+    }
+
+    /// <summary>Saves a transcribed voice message as a task, with the file as its source.</summary>
+    internal void SaveVoiceMessageTask(string text, string? fileName)
+    {
+        var item = Store.Add(text, new TaskSource("Voice message", null, null, fileName, null));
+        RefreshMainWindowIfVisible();
+        ShowNotification("Saved to SnapDo ✓", TaskText.Preview(text) + $"{Environment.NewLine}from {item.Source?.Label}",
+            NotificationIcon.Info, NotificationKind.OpenList);
+    }
+
     /// <summary>The tray menu's recent dictations (memory only): click one to put it on the clipboard.</summary>
     private void ShowRecentDictations()
     {
+        _trayIcon!.ContextMenu!.Items.OfType<System.Windows.Controls.MenuItem>().First(i => i.Name == "TranscribeMenuItem").Visibility =
+            Voice.Settings.Enabled ? Visibility.Visible : Visibility.Collapsed;
         var menu = _trayIcon!.ContextMenu!.Items.OfType<System.Windows.Controls.MenuItem>().First(i => i.Name == "RecentDictationsMenuItem");
         var recent = Voice.Recent.Items;
         menu.Visibility = recent.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -569,11 +655,13 @@ public partial class App : Application
     /// The voice typing hotkey: listen, then type what was said where the cursor is, in whatever app you're using
     /// (Telegram, Slack, a browser…). Nothing is saved in SnapDo.
     /// </summary>
-    private async void OnTypingHotkeyPressed(object? sender, EventArgs e)
+    private void OnTypingHotkeyPressed(object? sender, EventArgs e) => StartVoiceTyping(VoiceTrigger.Key(TypingHotkey));
+
+    private async void StartVoiceTyping(VoiceTrigger trigger)
     {
         if (Voice.IsListening)
         {
-            _ = Voice.HotkeyPressedAsync(TypingHotkey); // tap mode: this press finishes the recording
+            _ = Voice.TriggerPressedAsync(trigger); // tap mode: this press finishes the recording
             return;
         }
         if (Voice.SetupProblem() is { } problem)
@@ -597,7 +685,7 @@ public partial class App : Application
 
         try
         {
-            var result = await Voice.HotkeyPressedAsync(TypingHotkey, $"Listening for {appName}");
+            var result = await Voice.TriggerPressedAsync(trigger, $"Listening for {appName}");
             if (result is null)
             {
                 return;
