@@ -182,6 +182,7 @@ The repository holds every part of SnapDo (a monorepo): one solution (`SnapDo.sl
 |---|---|
 | `apps/desktop` | The Windows app (`SnapDo.App`, WPF): tray icon, hotkey (`Interop/`), text capture (`Capture/`), Inbox and ClickUp services (`Inbox/`), popup and list windows |
 | `apps/extension` | The Chrome/Edge extension: `src/` is the extension itself (Manifest V3, built into `SnapDo.exe` and unpacked by Settings), `store.json` its store IDs, `store/` the listing images. It has its own version; see its [README](apps/extension/README.md) |
+| `apps/web` | The [website](https://keleshteri.github.io/snapdo/): one static page, no build step. See its [README](apps/web/README.md) |
 | `libs/core` | `SnapDo.Core`: task model, SQLite storage and migrations, due dates, search and sort, backups and CSV export, browser native messaging and store IDs, notification Inbox (`Inbox/`), ClickUp client and sync (`ClickUp/`), update checker, text cleanup, window-title and URL rules, capture safety, logging. No UI dependencies |
 | `libs/stores` | `SnapDo.Stores`: release tooling, not shipped in the app: the Chrome Web Store and Edge Add-ons clients |
 | `tests/SnapDo.Tests` | xUnit tests for the libraries |
@@ -193,7 +194,7 @@ The repository holds every part of SnapDo (a monorepo): one solution (`SnapDo.sl
 | `build/winget-manifest.ps1` | Writes the winget manifests for a published release |
 | `installer/SnapDo.iss` | The Inno Setup installer (per user, no admin rights) |
 | `PRIVACY.md` | Privacy policy (also used by the stores) |
-| `.github/workflows` | CI (`ci.yml`) and GitHub Releases from version tags (`release.yml`) |
+| `.github/workflows` | CI (`ci.yml`), GitHub Releases from version tags (`release.yml`) and the website (`website.yml`) |
 
 ## Roadmap
 

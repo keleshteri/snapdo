@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SnapDo for Windows</title>
+<meta name="description" content="Select text in any Windows app, press Ctrl+Alt+T, and it's on your to-do list. Free, and your tasks stay on your PC.">
+<link rel="canonical" href="https://keleshteri.github.io/snapdo/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="SnapDo for Windows">
+<meta property="og:description" content="Select text. Press a key. It's on your to-do list.">
+<meta property="og:url" content="https://keleshteri.github.io/snapdo/">
+<meta property="og:image" content="https://keleshteri.github.io/snapdo/img/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="img/icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<div class="hero">
+  <header class="wrap top">
+    <a class="logo" href="./"><img src="img/icon.png" alt="" width="36" height="36">SnapDo</a>
+    <nav aria-label="Main">
+      <a href="#features">Features</a>
+      <a href="#shortcuts">Shortcuts</a>
+      <a href="#privacy">Privacy</a>
+      <a href="https://github.com/keleshteri/snapdo">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="main" class="wrap first">
+    <div class="pitch">
+      <h1>Select text. Press a key. It’s on your to-do list.</h1>
+      <p>SnapDo is a free Windows app that turns a message, an email or a line on a web page into a task, and remembers where it came from.</p>
+      <p class="actions">
+        <a class="button" href="#download">Download for Windows</a>
+        <span>Windows 10 and 11. No account needed.</span>
+      </p>
+    </div>
+
+    <section class="demo" aria-label="Try SnapDo">
+      <p class="hint" id="hint">Try it: select any text in the chat, then press the keys.</p>
+      <div class="window chat">
+        <div class="bar">Team chat <span>#office-move</span></div>
+        <div class="messages" id="messages">
+          <p><b>Maya</b><span>Movers are confirmed for the 14th, so we’re on track.</span></p>
+          <p><b>Jonas</b><span><mark id="preset">Send the signed lease to the landlord before Thursday</mark>, please. They won’t hand over keys without it.</span></p>
+          <p><b>Maya</b><span>Also, someone should cancel the old internet contract.</span></p>
+        </div>
+        <button type="button" class="keys" id="capture" aria-label="Capture the selected text, Ctrl+Alt+T"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>T</kbd></button>
+        <form class="popup" id="popup" hidden>
+          <label for="text">New task</label>
+          <textarea id="text" rows="2" maxlength="200"></textarea>
+          <div><small>from Team chat · #office-move</small><button type="submit">Save</button></div>
+        </form>
+      </div>
+      <div class="window tasks">
+        <div class="bar">SnapDo <span id="count" aria-live="polite">2 open</span></div>
+        <ul id="tasks">
+          <li><label><input type="checkbox"><span>Book the venue for the team offsite<small><b>Saturday</b> Microsoft Edge · Team offsite planning</small></span></label></li>
+          <li><label><input type="checkbox"><span>Fix flaky login test on CI<small>Visual Studio Code · auth.test.ts</small></span></label></li>
+        </ul>
+      </div>
+    </section>
+  </main>
+</div>
+
+<section class="band" id="features">
+  <div class="wrap split">
+    <img src="img/app.png" width="766" height="718" loading="lazy" alt="SnapDo’s task list in dark mode. Each task shows the app and page it came from, with due dates in blue.">
+    <div>
+      <h2>Every task knows where it came from</h2>
+      <p>SnapDo keeps the app, the window title and, in a browser, the page link. <strong>Open</strong> takes you back to the page or the app.</p>
+      <dl>
+        <dt>Due dates and reminders</dt><dd>Type <em>3pm</em> or pick Tomorrow. Windows reminds you when it’s time.</dd>
+        <dt>Search and filter</dt><dd>Find a task by its text, app, page title or link, or show only one app’s tasks.</dd>
+        <dt>Undo and backups</dt><dd>Take back a delete with Ctrl+Z. SnapDo keeps daily copies for the last 7 days, and exports to CSV.</dd>
+        <dt>Light, dark, your own hotkeys</dt><dd>It follows Windows, or you choose.</dd>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section class="band keysband" id="shortcuts">
+  <div class="wrap">
+    <h2>Four shortcuts cover it</h2>
+    <ul class="shortcuts">
+      <li><span class="combo"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>T</kbd></span><b>Capture from any app</b>A small popup opens with the text filled in. Enter saves it.</li>
+      <li><span class="combo"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>Shift</kbd><kbd>T</kbd></span><b>Save without the popup</b>The selection goes straight to your list.</li>
+      <li><span class="combo"><kbd>Alt</kbd><kbd>Shift</kbd><kbd>S</kbd></span><b>Save from the browser</b>With the extension for Chrome, Edge, Brave and Vivaldi.</li>
+      <li><span class="combo"><kbd>Alt</kbd><kbd>Shift</kbd><kbd>E</kbd></span><b>Edit first in the browser</b>Change the text before it’s saved.</li>
+    </ul>
+    <p class="note">In terminals, copy the text first, then press the hotkey. SnapDo can’t capture from apps running as administrator.</p>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap pair">
+    <div>
+      <h2>Turn notifications into tasks</h2>
+      <p>The optional Inbox collects Windows notifications from Slack, Teams, Outlook and other apps. Click <strong>+ Task</strong> on the ones that need doing. It’s off until you turn it on.</p>
+    </div>
+    <div>
+      <h2>Keep ClickUp in step</h2>
+      <p>Add a ClickUp account and the tasks assigned to you appear in SnapDo. Tick one off, rename it or move its due date, and ClickUp gets the change too.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band private" id="privacy">
+  <div class="wrap split">
+    <div>
+      <h2>Your tasks stay on your PC</h2>
+      <p>SnapDo has no servers, no analytics and no ads. Nobody, including its developer, receives your tasks. This page doesn’t track you either.</p>
+      <p><a href="https://github.com/keleshteri/snapdo/blob/main/PRIVACY.md">Read the privacy policy</a></p>
+    </div>
+    <div>
+      <h3>SnapDo goes online for two things</h3>
+      <ul>
+        <li><b>Updates.</b> It asks GitHub for a newer version once a day. You can turn that off.</li>
+        <li><b>ClickUp,</b> only if you add an account. Your token is encrypted by Windows.</li>
+      </ul>
+      <p>In private browser windows, SnapDo keeps only the browser’s name, never the page.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="download">
+  <div class="wrap split">
+    <div>
+      <h2>Download SnapDo</h2>
+      <p>Free, with everything included. It installs for your Windows account only, needs no admin rights and offers updates itself.</p>
+      <p><a class="button" href="https://github.com/keleshteri/snapdo/releases/latest">Get the latest version</a></p>
+      <p class="note">Opens the release page on GitHub. Needs Windows 10 (1809 or later) or Windows 11.</p>
+    </div>
+    <div>
+      <h3>Which file?</h3>
+      <dl class="files">
+        <dt>Most PCs</dt><dd>The file ending in <code>win-x64-setup.exe</code></dd>
+        <dt>Windows on ARM</dt><dd>The file ending in <code>win-arm64-setup.exe</code></dd>
+        <dt>No install</dt><dd>The matching <code>.zip</code>. Unzip it and run SnapDo.exe.</dd>
+      </dl>
+      <h3>If Windows shows a warning</h3>
+      <p>SnapDo isn’t code-signed, because a certificate costs money every year. Windows may say “Windows protected your PC”. Click <strong>More info</strong>, then <strong>Run anyway</strong>. You can <a href="https://github.com/keleshteri/snapdo#safe-releases">check that your download is genuine</a> first.</p>
+      <h3>Adding it to your browser</h3>
+      <p>In SnapDo, open <strong>Settings → Browser extension</strong> and choose <strong>Connect browsers</strong>. The steps for adding the extension are shown there.</p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <a class="logo" href="./"><img src="img/icon.png" alt="" width="28" height="28">SnapDo</a>
+    <nav aria-label="Footer">
+      <a href="https://github.com/keleshteri/snapdo/releases">All versions</a>
+      <a href="https://github.com/keleshteri/snapdo/issues">Get help</a>
+      <a href="https://github.com/keleshteri/snapdo/blob/main/PRIVACY.md">Privacy policy</a>
+      <a href="https://github.com/keleshteri/snapdo">Source on GitHub</a>
+    </nav>
+  </div>
+</footer>
+<script src="demo.js"></script>
+</body>
+</html>
