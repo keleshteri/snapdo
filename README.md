@@ -42,6 +42,15 @@ Say a task instead of typing it. Turn it on in **Settings → Voice** and choose
 - Recognition runs on your PC with [tinyasr](https://github.com/dkaraush/tinyasr) (Apache-2.0): it works offline, and your voice is never saved or sent anywhere. The models leave memory after 10 minutes without use.
 - English words inside a Persian sentence come out in Persian letters (one language per recording).
 
+### Voice typing in any app
+
+Type by talking in any app: Telegram, Slack, WhatsApp, a browser, Word. It's on once voice input is on.
+
+- Click into a text box, **hold Ctrl+Shift+Space**, speak and let go: the words are typed where the cursor is. Tapping and **Esc** work as above. The bar never takes the focus away from the app you're typing in, and while you speak Esc goes to SnapDo only, so it doesn't close your chat.
+- Nothing is saved in SnapDo. Speak again into the same window and the new words follow the last ones with a space.
+- **Put the words in by** *Pasting* (the default: fast, works almost everywhere; SnapDo puts your clipboard back right after and asks clipboard history to skip it) or *Typing them letter by letter* (slower, for the rare app that ignores pasting). A new line is typed as Shift+Enter, so a chat app doesn't send the message early.
+- SnapDo never types into password boxes. It can't type into apps running as administrator (Windows blocks it), and if you switched windows while speaking it doesn't type at all: then the words are left on the clipboard and a notification says so.
+
 ### The task list
 
 - **Search** (Ctrl+F): type words to find tasks by their text, the app, the page title or the link. Every word must match. Esc clears it.
@@ -86,7 +95,7 @@ Tokens are encrypted with Windows (DPAPI) for your Windows account, so they can'
 Open **Settings…** from the tray menu or the **Settings** button in the task list.
 
 - **Start SnapDo when I sign in to Windows** — off until you turn it on. SnapDo then starts quietly in the tray at sign-in, ready for the hotkey. It's stored for your Windows account only, under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. If you move `SnapDo.exe`, the entry follows it the next time you start SnapDo.
-- **Hotkeys** — click a box and press a new shortcut, such as Ctrl+Shift+Space. A shortcut needs Ctrl, Alt or Win with a letter, digit, F-key or a few others; an F-key can also stand alone. If Windows or another app already uses the shortcut, SnapDo says so and keeps the old one. A shortcut that another app owns never reaches SnapDo, so if nothing appears when you press it, pick another. The voice hotkey is set here too. **Reset to defaults** goes back to Ctrl+Alt+T, Ctrl+Alt+Shift+T and Ctrl+Alt+V.
+- **Hotkeys** — click a box and press a new shortcut, such as Ctrl+Alt+N. A shortcut needs Ctrl, Alt or Win with a letter, digit, F-key or a few others; an F-key can also stand alone. If Windows or another app already uses the shortcut, SnapDo says so and keeps the old one. A shortcut that another app owns never reaches SnapDo, so if nothing appears when you press it, pick another. The voice task and voice typing hotkeys are set here too. **Reset to defaults** goes back to Ctrl+Alt+T, Ctrl+Alt+Shift+T, Ctrl+Alt+V and Ctrl+Shift+Space.
 - **Appearance** — *Match Windows* (the default), *Light* or *Dark*.
 - **Your tasks** — **Back up…** saves everything (tasks and settings) to a file; **Restore…** puts a backup back (SnapDo saves what you have first); **Export to CSV…** writes all tasks as a spreadsheet. SnapDo also keeps a daily copy for the last 7 days in `%AppData%\SnapDo\backups`.
 - **Voice**, **Inbox** and **ClickUp** — see above.
@@ -151,7 +160,7 @@ dotnet test
 .\build\tinyasr.ps1                     # just the speech library: artifacts\native\win-x64\tinyasr.dll
 ```
 
-`tinyasr.dll` is built from a pinned commit of [tinyasr](https://github.com/dkaraush/tinyasr) and embedded in `SnapDo.exe`; the speech models are downloaded from the same commit when a user turns voice input on. The commit is in `build\tinyasr.ps1` and `libs\core\Voice\VoiceModels.cs`; change both together. To run the real speech test, point `SNAPDO_VOICE_TEST_DIR` at a folder with the unpacked models and `xx-phrase.f32` clips (see `VoiceTests.Library_RecognizesSpeech`).
+`tinyasr.dll` is built from a pinned commit of [tinyasr](https://github.com/dkaraush/tinyasr) and embedded in `SnapDo.exe`; the speech models are downloaded from the same commit when a user turns voice input on. The commit is in `build\tinyasr.ps1` and `libs\core\Voice\VoiceModels.cs`; change both together. To run the real speech test, point `SNAPDO_VOICE_TEST_DIR` at a folder with the unpacked models and `xx-phrase.f32` clips (see `VoiceTests.Library_RecognizesSpeech`). For an end-to-end run of the app without speaking, start it with `SNAPDO_DATA_DIR` set to a scratch folder and `SNAPDO_VOICE_TEST_AUDIO` naming one of those clips: the voice hotkeys then hear the clip instead of the microphone.
 
 The zip holds one `SnapDo.exe` (about 60 MB) that includes .NET, so it runs on any Windows 10/11 PC without installing anything.
 Unzipped exes are in `artifacts\publish\<runtime>\`. A `.sha256` file is written next to each zip.

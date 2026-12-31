@@ -96,7 +96,7 @@ internal static class SelectionCapture
         }
     }
 
-    private static async Task WaitForModifiersReleasedAsync(TimeSpan timeout)
+    internal static async Task WaitForModifiersReleasedAsync(TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow + timeout;
         while (Modifiers.Any(IsKeyDown) && DateTime.UtcNow < deadline)
@@ -129,7 +129,7 @@ internal static class SelectionCapture
         }
     }
 
-    private static async Task<DataObject?> SnapshotClipboardAsync()
+    internal static async Task<DataObject?> SnapshotClipboardAsync()
     {
         var source = await RetryAsync(Clipboard.GetDataObject);
         if (source is null)
@@ -156,7 +156,7 @@ internal static class SelectionCapture
         return copy;
     }
 
-    private static async Task RestoreClipboardAsync(DataObject? saved)
+    internal static async Task RestoreClipboardAsync(DataObject? saved)
     {
         await RetryAsync<object?>(() =>
         {
@@ -173,7 +173,7 @@ internal static class SelectionCapture
     }
 
     /// <summary>The clipboard is a shared lock; another app may hold it briefly.</summary>
-    private static async Task<T?> RetryAsync<T>(Func<T?> action, int attempts = 10)
+    internal static async Task<T?> RetryAsync<T>(Func<T?> action, int attempts = 10)
     {
         for (var i = 1; ; i++)
         {

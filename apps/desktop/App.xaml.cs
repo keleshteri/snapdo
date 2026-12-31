@@ -28,6 +28,8 @@ public partial class App : Application
     private GlobalHotkey? _hotkey;
     private GlobalHotkey? _quickSaveHotkey;
     private GlobalHotkey? _voiceHotkey;
+    private GlobalHotkey? _typingHotkey;
+    private readonly DictationSpacing _spacing = new();
     private ClipboardWatcher? _clipboard;
     private MainWindow? _mainWindow;
     private QuickAddWindow? _quickAdd;
@@ -269,6 +271,7 @@ public partial class App : Application
         _hotkey?.Dispose();
         _quickSaveHotkey?.Dispose();
         _voiceHotkey?.Dispose();
+        _typingHotkey?.Dispose();
         Voice?.Dispose();
         _clipboard?.Dispose();
         _trayIcon?.Dispose();
@@ -282,13 +285,17 @@ public partial class App : Application
 
     public HotkeyGesture VoiceHotkey => VoiceSettings.LoadHotkey(Store);
 
+    public HotkeyGesture TypingHotkey => VoiceSettings.LoadTypingHotkey(Store);
+
     /// <summary>Registers the saved hotkeys; a notification says if one is taken by another app.</summary>
     private void RegisterHotkeys()
     {
         var errors = new List<string>();
         _hotkey = TryRegisterHotkey(AddHotkey, OnHotkeyPressed, errors);
         _quickSaveHotkey = TryRegisterHotkey(SaveHotkey, OnQuickSaveHotkeyPressed, errors);
-        _voiceHotkey = Voice.Settings.Enabled ? TryRegisterHotkey(VoiceHotkey, OnVoiceHotkeyPressed, errors) : null;
+        var voice = Voice.Settings;
+        _voiceHotkey = voice.Enabled ? TryRegisterHotkey(VoiceHotkey, OnVoiceHotkeyPressed, errors) : null;
+        _typingHotkey = voice is { Enabled: true, Typing: true } ? TryRegisterHotkey(TypingHotkey, OnTypingHotkeyPressed, errors) : null;
         if (errors.Count > 0)
         {
             ShowNotification("SnapDo", string.Join("\n", errors) + "\nChoose another in Settings.", NotificationIcon.Warning);
@@ -301,9 +308,11 @@ public partial class App : Application
         _hotkey?.Dispose();
         _quickSaveHotkey?.Dispose();
         _voiceHotkey?.Dispose();
+        _typingHotkey?.Dispose();
         _hotkey = null;
         _quickSaveHotkey = null;
         _voiceHotkey = null;
+        _typingHotkey = null;
     }
 
     /// <summary>Lets Settings record a shortcut that is in use as a hotkey right now.</summary>
@@ -311,7 +320,7 @@ public partial class App : Application
 
     public void ResumeHotkeys()
     {
-        if (_hotkey is null && _quickSaveHotkey is null && _voiceHotkey is null)
+        if (_hotkey is null && _quickSaveHotkey is null && _voiceHotkey is null && _typingHotkey is null)
         {
             RegisterHotkeys();
         }
@@ -319,13 +328,13 @@ public partial class App : Application
 
     /// <summary>Switches to new hotkeys and saves them. If either can't be registered, the old ones stay.</summary>
     /// <returns>Null on success, or what went wrong.</returns>
-    public string? ChangeHotkeys(HotkeyGesture add, HotkeyGesture save, HotkeyGesture voice)
+    public string? ChangeHotkeys(HotkeyGesture add, HotkeyGesture save, HotkeyGesture voice, HotkeyGesture typing)
     {
-        if ((add.Problem ?? save.Problem ?? voice.Problem) is { } problem)
+        if ((add.Problem ?? save.Problem ?? voice.Problem ?? typing.Problem) is { } problem)
         {
             return problem;
         }
-        if (add == save || add == voice || save == voice)
+        if (new[] { add, save, voice, typing }.Distinct().Count() < 4)
         {
             return "Each shortcut must be different.";
         }
@@ -334,12 +343,15 @@ public partial class App : Application
         var errors = new List<string>();
         var newAdd = TryRegisterHotkey(add, OnHotkeyPressed, errors);
         var newSave = TryRegisterHotkey(save, OnQuickSaveHotkeyPressed, errors);
-        var newVoice = Voice.Settings.Enabled ? TryRegisterHotkey(voice, OnVoiceHotkeyPressed, errors) : null;
+        var settings = Voice.Settings;
+        var newVoice = settings.Enabled ? TryRegisterHotkey(voice, OnVoiceHotkeyPressed, errors) : null;
+        var newTyping = settings is { Enabled: true, Typing: true } ? TryRegisterHotkey(typing, OnTypingHotkeyPressed, errors) : null;
         if (errors.Count > 0)
         {
             newAdd?.Dispose();
             newSave?.Dispose();
             newVoice?.Dispose();
+            newTyping?.Dispose();
             RegisterHotkeys(); // back to the saved ones
             return string.Join("\n", errors);
         }
@@ -347,10 +359,12 @@ public partial class App : Application
         _hotkey = newAdd;
         _quickSaveHotkey = newSave;
         _voiceHotkey = newVoice;
+        _typingHotkey = newTyping;
         Store.SetSetting(HotkeyGesture.AddSettingKey, add == HotkeyGesture.DefaultAdd ? null : add.ToString());
         Store.SetSetting(HotkeyGesture.SaveSettingKey, save == HotkeyGesture.DefaultSave ? null : save.ToString());
         Store.SetSetting(VoiceSettings.HotkeyKey, voice == VoiceSettings.DefaultHotkey ? null : voice.ToString());
-        Log.Info($"Hotkeys changed to {add}, {save} and {voice} (voice)");
+        Store.SetSetting(VoiceSettings.TypingHotkeyKey, typing == VoiceSettings.DefaultTypingHotkey ? null : typing.ToString());
+        Log.Info($"Hotkeys changed to {add}, {save}, {voice} (voice) and {typing} (voice typing)");
         HotkeysChanged();
         return null;
     }
@@ -527,6 +541,76 @@ public partial class App : Application
         {
             Log.Error("Voice input failed", ex);
             ShowNotification("SnapDo", "Voice input failed. See snapdo.log in %AppData%\\SnapDo.", NotificationIcon.Warning);
+        }
+    }
+
+    /// <summary>
+    /// The voice typing hotkey: listen, then type what was said where the cursor is, in whatever app you're using
+    /// (Telegram, Slack, a browser…). Nothing is saved in SnapDo.
+    /// </summary>
+    private async void OnTypingHotkeyPressed(object? sender, EventArgs e)
+    {
+        if (Voice.IsListening)
+        {
+            _ = Voice.HotkeyPressedAsync(TypingHotkey); // tap mode: this press finishes the recording
+            return;
+        }
+        if (Voice.SetupProblem() is { } problem)
+        {
+            ShowNotification("Voice typing isn't ready", problem + " Finish setting it up in Settings → Voice.", NotificationIcon.Warning);
+            ShowSettings();
+            return;
+        }
+
+        var target = NativeMethods.GetForegroundWindow();
+        string appName = "this app";
+        try
+        {
+            var app = ForegroundApp.Current();
+            appName = app.AppName ?? app.ProcessName ?? appName;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Voice typing: couldn't read the foreground app", ex);
+        }
+
+        try
+        {
+            var result = await Voice.HotkeyPressedAsync(TypingHotkey, $"Listening for {appName}");
+            if (result is null)
+            {
+                return;
+            }
+            var now = DateTimeOffset.UtcNow;
+            var text = _spacing.Prepare(target, result.Text, now);
+            var outcome = await TextInserter.InsertAsync(target, text, Voice.Settings.Method, _clipboard);
+            Log.Info($"Voice typing: {outcome}, {text.Length} characters");
+            switch (outcome)
+            {
+                case TypingOutcome.Typed:
+                    _spacing.Typed(target, text, DateTimeOffset.UtcNow);
+                    break;
+                case TypingOutcome.PasswordBox:
+                    ShowNotification("SnapDo didn't type that", "The cursor is in a password box. SnapDo never types into those.",
+                        NotificationIcon.Warning);
+                    break;
+                default:
+                    // Don't lose what you said: leave it on the clipboard to paste yourself.
+                    _clipboard?.Suppress(TimeSpan.FromSeconds(1));
+                    await SelectionCapture.RetryAsync<object?>(() => { System.Windows.Clipboard.SetText(result.Text); return null; });
+                    ShowNotification("Couldn't type into " + appName,
+                        (outcome == TypingOutcome.Blocked
+                            ? "Windows didn't let SnapDo type there (apps running as administrator block it). "
+                            : "That window isn't in front any more. ") +
+                        "What you said is on the clipboard: press Ctrl+V to paste it.",
+                        NotificationIcon.Warning);
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Voice typing failed", ex);
+            ShowNotification("SnapDo", "Voice typing failed. See snapdo.log in %AppData%\\SnapDo.", NotificationIcon.Warning);
         }
     }
 

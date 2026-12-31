@@ -96,6 +96,7 @@ public partial class SettingsWindow : Window
         AddHotkeyBox.Text = _app.AddHotkey.ToString();
         SaveHotkeyBox.Text = _app.SaveHotkey.ToString();
         VoiceHotkeyBox.Text = _app.VoiceHotkey.ToString();
+        TypingHotkeyBox.Text = _app.TypingHotkey.ToString();
     }
 
     private void ShowHotkeyMessage(string text, bool error)
@@ -161,8 +162,9 @@ public partial class SettingsWindow : Window
         var add = ReferenceEquals(sender, AddHotkeyBox) ? gesture : _app.AddHotkey;
         var save = ReferenceEquals(sender, SaveHotkeyBox) ? gesture : _app.SaveHotkey;
         var voice = ReferenceEquals(sender, VoiceHotkeyBox) ? gesture : _app.VoiceHotkey;
+        var typing = ReferenceEquals(sender, TypingHotkeyBox) ? gesture : _app.TypingHotkey;
         // ChangeHotkeys registers them, which also ends the recording pause.
-        if (_app.ChangeHotkeys(add, save, voice) is { } error)
+        if (_app.ChangeHotkeys(add, save, voice, typing) is { } error)
         {
             _app.SuspendHotkeys(); // Still recording: keep them free.
             ShowHotkeyMessage(error, error: true);
@@ -172,17 +174,20 @@ public partial class SettingsWindow : Window
         Keyboard.ClearFocus();
         FocusManager.SetFocusedElement(this, this);
         ShowHotkeys();
+        ShowVoice(); // its texts name the voice shortcuts
     }
 
     private void OnResetHotkeysClicked(object sender, RoutedEventArgs e)
     {
-        if (_app.ChangeHotkeys(HotkeyGesture.DefaultAdd, HotkeyGesture.DefaultSave, VoiceSettings.DefaultHotkey) is { } error)
+        if (_app.ChangeHotkeys(HotkeyGesture.DefaultAdd, HotkeyGesture.DefaultSave, VoiceSettings.DefaultHotkey,
+                VoiceSettings.DefaultTypingHotkey) is { } error)
         {
             ShowHotkeyMessage(error, error: true);
             return;
         }
         ShowHotkeys();
         ShowHotkeyMessage("Back to the defaults.", error: false);
+        ShowVoice();
     }
 
     private static HotkeyModifiers ToModifiers(ModifierKeys keys)
@@ -205,12 +210,20 @@ public partial class SettingsWindow : Window
         var settings = _app.Voice.Settings;
         VoiceIntroText.Text =
             $"Hold {_app.VoiceHotkey} anywhere, say your task and let go: SnapDo writes it down and saves it. " +
-            "Or tap the hotkey once to start and again to finish; Esc cancels. Speech is recognized on this PC " +
+            $"With voice typing, hold {_app.TypingHotkey} in any app and what you say is typed where the cursor is. " +
+            "Or tap a voice hotkey once to start and again to finish; Esc cancels. Speech is recognized on this PC " +
             "(tinyasr, open source): your voice is never recorded to disk or sent anywhere.";
 
         _settingBoxes = true;
         VoiceEnabledBox.IsChecked = settings.Enabled;
         VoiceActionBox.SelectedIndex = settings.Action == VoiceAction.Edit ? 1 : 0;
+        VoiceTypingBox.Content = $"Voice typing: hold {_app.TypingHotkey} to type what you say into any app";
+        VoiceTypingBox.IsChecked = settings.Typing;
+        VoiceTypingText.Text =
+            "Click into a text box (Telegram, Slack, a browser, Word…), hold the shortcut, speak and let go. " +
+            "Nothing is saved in SnapDo. SnapDo never types into password boxes.";
+        VoiceTypingMethodBox.SelectedIndex = settings.Method == TypingMethod.Type ? 1 : 0;
+        VoiceTypingMethodBox.IsEnabled = settings.Typing;
         if (VoiceLanguagesPanel.Children.Count == 0)
         {
             foreach (var language in VoiceLanguage.All)
@@ -308,6 +321,27 @@ public partial class SettingsWindow : Window
         if (!_settingBoxes && VoiceActionBox.SelectedIndex >= 0)
         {
             (_app.Voice.Settings with { Action = VoiceActionBox.SelectedIndex == 1 ? VoiceAction.Edit : VoiceAction.Save }).Save(_app.Store);
+        }
+    }
+
+    private void OnVoiceTypingChanged(object sender, RoutedEventArgs e)
+    {
+        if (_settingBoxes)
+        {
+            return;
+        }
+        var settings = _app.Voice.Settings with { Typing = VoiceTypingBox.IsChecked == true };
+        settings.Save(_app.Store);
+        VoiceTypingMethodBox.IsEnabled = settings.Typing;
+        _app.VoiceSettingsChanged();
+        Log.Info($"Voice typing: {(settings.Typing ? "on" : "off")}");
+    }
+
+    private void OnVoiceTypingMethodChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_settingBoxes && VoiceTypingMethodBox.SelectedIndex >= 0)
+        {
+            (_app.Voice.Settings with { Method = VoiceTypingMethodBox.SelectedIndex == 1 ? TypingMethod.Type : TypingMethod.Paste }).Save(_app.Store);
         }
     }
 

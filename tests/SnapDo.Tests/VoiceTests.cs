@@ -27,6 +27,72 @@ public sealed class VoiceTests : IDisposable
         Assert.Equal([VoiceLanguage.English], settings.Languages);
         Assert.Equal(VoiceAction.Save, settings.Action);
         Assert.Equal("Ctrl+Alt+V", VoiceSettings.LoadHotkey(store).ToString());
+        Assert.True(settings.Typing); // on once voice is on
+        Assert.Equal(TypingMethod.Paste, settings.Method);
+        Assert.Equal("Ctrl+Shift+Space", VoiceSettings.LoadTypingHotkey(store).ToString());
+        Assert.True(VoiceSettings.DefaultTypingHotkey.IsValid);
+    }
+
+    [Fact]
+    public void Settings_TypingRoundTrip()
+    {
+        var store = NewStore();
+        (VoiceSettings.Default with { Typing = false, Method = TypingMethod.Type }).Save(store);
+        var loaded = VoiceSettings.Load(store);
+        Assert.False(loaded.Typing);
+        Assert.Equal(TypingMethod.Type, loaded.Method);
+
+        VoiceSettings.Default.Save(store); // the defaults leave nothing behind
+        Assert.Null(store.GetSetting(VoiceSettings.TypingKey));
+        Assert.Null(store.GetSetting(VoiceSettings.MethodKey));
+    }
+
+    // ---- Voice typing spacing -------------------------------------------
+
+    private static readonly DateTimeOffset T0 = new(2026, 12, 31, 9, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void Spacing_FirstPieceHasNoSpace()
+    {
+        Assert.Equal("buy milk", new DictationSpacing().Prepare(1, "buy milk", T0));
+    }
+
+    [Fact]
+    public void Spacing_NextPieceInSameWindowGetsASpace()
+    {
+        var spacing = new DictationSpacing();
+        spacing.Typed(1, "buy milk", T0);
+        Assert.Equal(" and eggs", spacing.Prepare(1, "and eggs", T0.AddSeconds(20)));
+    }
+
+    [Theory]
+    [InlineData(2, 20)]   // another window
+    [InlineData(1, 180)]  // too long ago
+    public void Spacing_StartsFresh(int window, int seconds)
+    {
+        var spacing = new DictationSpacing();
+        spacing.Typed(1, "buy milk", T0);
+        Assert.Equal("and eggs", spacing.Prepare(window, "and eggs", T0.AddSeconds(seconds)));
+    }
+
+    [Theory]
+    [InlineData(".")]
+    [InlineData("؟")]
+    [InlineData("، بعد")]
+    [InlineData(" already spaced")]
+    public void Spacing_NoSpaceBeforePunctuation(string text)
+    {
+        var spacing = new DictationSpacing();
+        spacing.Typed(1, "سلام", T0);
+        Assert.Equal(text, spacing.Prepare(1, text, T0.AddSeconds(5)));
+    }
+
+    [Fact]
+    public void Spacing_NoSpaceAfterANewLine()
+    {
+        var spacing = new DictationSpacing();
+        spacing.Typed(1, "first line\n", T0);
+        Assert.Equal("second", spacing.Prepare(1, "second", T0.AddSeconds(5)));
     }
 
     [Fact]
