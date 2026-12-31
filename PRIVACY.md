@@ -1,6 +1,6 @@
 # SnapDo privacy policy
 
-*Last updated: December 30, 2026*
+*Last updated: December 31, 2026*
 
 SnapDo is a Windows app (and a companion browser extension) for saving text as tasks. It has no servers, no accounts of its own, no analytics and no ads. Nobody, including SnapDo's developer, receives your tasks or anything about how you use SnapDo.
 
@@ -12,6 +12,10 @@ Everything you save stays in `%AppData%\SnapDo` on your PC:
 - your settings, backups and a log file. The log records events such as "task saved", never the text of your tasks,
 - if you turn on the notification Inbox, the Windows notifications it collects,
 - if you add a ClickUp account, its API token, encrypted with Windows (DPAPI) so only your Windows account can read it.
+
+## Voice input
+
+Voice input is off until you turn it on. When it's on, SnapDo uses the microphone only while you hold (or have tapped) the voice hotkey; a bar at the bottom of the screen shows when it is listening. Speech is turned into text on your PC by tinyasr, an open-source speech recognizer that runs offline. The audio stays in memory only while it is being recognized: it is never written to disk and never sent anywhere. Only the resulting text is saved, as a task. The speech models are kept in `%LocalAppData%\SnapDo\voice`.
 
 You can export, back up or delete all of it at any time. Uninstalling SnapDo offers to delete it.
 
@@ -32,6 +36,8 @@ Its permissions, and why it needs each:
 
 - **Updates.** SnapDo checks GitHub (`api.github.com`) for a newer version: once a day if automatic checks are on (you can turn them off), and when you click **Check for updates**. GitHub sees the request the way it sees any visit, including your IP address. No information about you or your tasks is sent. See [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
 - **ClickUp, only if you add an account.** SnapDo then talks to ClickUp's API (`api.clickup.com`) with your token, to read tasks assigned to you and, if you leave **Send my changes back to ClickUp** on, to send the changes you make to them. This is between you and ClickUp. See [ClickUp's privacy policy](https://clickup.com/terms/privacy).
+
+- **Speech models, only if you turn on voice input.** SnapDo downloads them once, for the languages you choose, from GitHub (`raw.githubusercontent.com`, the tinyasr project's files), and checks each file's SHA-256 before using it. Like the update check, GitHub sees an ordinary download request. Your voice is never sent.
 
 That's all. SnapDo makes no other network connections.
 

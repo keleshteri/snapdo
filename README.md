@@ -31,6 +31,17 @@ SnapDo isn't code-signed (a certificate costs money every year), so Windows Smar
 
 Open the task list by double-clicking the blue **S** tray icon. Tick tasks off. To change a task, click **✎** (or double-click it, or press **F2**). To remove one, click **🗑** (or select it and press **Delete**).
 
+### Voice input (English, Persian, Arabic, German)
+
+Say a task instead of typing it. Turn it on in **Settings → Voice** and choose the languages you speak; SnapDo downloads the speech models once (about 30 MB per language model; English and Persian share one, ~100 MB for all four).
+
+- **Hold Ctrl+Alt+V**, say your task, and let go. SnapDo writes it down and saves it as a task, with the app you were in as its source. A bar at the bottom of the screen shows the words as you speak.
+- **Or tap Ctrl+Alt+V** once to start and again to finish (handy for longer tasks). **Esc** cancels.
+- With more than one language chosen, SnapDo works out which one you are speaking.
+- **When you finish speaking** can be *Save it as a task* (the default) or *Open it in the quick-add popup* to check the words first. Speaking while the popup is open adds the words to it.
+- Recognition runs on your PC with [tinyasr](https://github.com/dkaraush/tinyasr) (Apache-2.0): it works offline, and your voice is never saved or sent anywhere. The models leave memory after 10 minutes without use.
+- English words inside a Persian sentence come out in Persian letters (one language per recording).
+
 ### The task list
 
 - **Search** (Ctrl+F): type words to find tasks by their text, the app, the page title or the link. Every word must match. Esc clears it.
@@ -75,10 +86,10 @@ Tokens are encrypted with Windows (DPAPI) for your Windows account, so they can'
 Open **Settings…** from the tray menu or the **Settings** button in the task list.
 
 - **Start SnapDo when I sign in to Windows** — off until you turn it on. SnapDo then starts quietly in the tray at sign-in, ready for the hotkey. It's stored for your Windows account only, under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. If you move `SnapDo.exe`, the entry follows it the next time you start SnapDo.
-- **Hotkeys** — click a box and press a new shortcut, such as Ctrl+Shift+Space. A shortcut needs Ctrl, Alt or Win with a letter, digit, F-key or a few others; an F-key can also stand alone. If Windows or another app already uses the shortcut, SnapDo says so and keeps the old one. A shortcut that another app owns never reaches SnapDo, so if nothing appears when you press it, pick another. **Reset to defaults** goes back to Ctrl+Alt+T and Ctrl+Alt+Shift+T.
+- **Hotkeys** — click a box and press a new shortcut, such as Ctrl+Shift+Space. A shortcut needs Ctrl, Alt or Win with a letter, digit, F-key or a few others; an F-key can also stand alone. If Windows or another app already uses the shortcut, SnapDo says so and keeps the old one. A shortcut that another app owns never reaches SnapDo, so if nothing appears when you press it, pick another. The voice hotkey is set here too. **Reset to defaults** goes back to Ctrl+Alt+T, Ctrl+Alt+Shift+T and Ctrl+Alt+V.
 - **Appearance** — *Match Windows* (the default), *Light* or *Dark*.
 - **Your tasks** — **Back up…** saves everything (tasks and settings) to a file; **Restore…** puts a backup back (SnapDo saves what you have first); **Export to CSV…** writes all tasks as a spreadsheet. SnapDo also keeps a daily copy for the last 7 days in `%AppData%\SnapDo\backups`.
-- **Inbox** and **ClickUp** — see above.
+- **Voice**, **Inbox** and **ClickUp** — see above.
 - **Browser extension** — see above.
 - **Updates** — see below.
 
@@ -109,6 +120,7 @@ your clipboard. Known limits:
 - Windows 10 (version 1809 or later) or Windows 11
 - [.NET 10 SDK](https://dotnet.microsoft.com/download) (`winget install Microsoft.DotNet.SDK.10`)
 - For the installer only: [Inno Setup](https://jrsoftware.org/isinfo.php) 6.3 or later (`winget install JRSoftware.InnoSetup`)
+- For voice input: [Rust](https://rustup.rs) with the MSVC toolchain, which builds the speech library (`.\build\tinyasr.ps1`, run by `publish.ps1`). For win-arm64 also Visual Studio's *MSVC ARM64 build tools*. Without Rust, SnapDo still builds and runs; **Settings → Voice** then says the copy has no voice input (or pass `-NoVoice` to `publish.ps1`).
 
 ## Run
 
@@ -135,7 +147,11 @@ dotnet test
 .\build\publish.ps1                    # tests, then artifacts\SnapDo-<version>-win-x64.zip
 .\build\publish.ps1 -Version 0.6.1     # a specific version
 .\build\publish.ps1 -Runtime win-x64,win-arm64 -SkipTests
+.\build\publish.ps1 -NoVoice            # without voice input (no Rust needed)
+.\build\tinyasr.ps1                     # just the speech library: artifacts\native\win-x64\tinyasr.dll
 ```
+
+`tinyasr.dll` is built from a pinned commit of [tinyasr](https://github.com/dkaraush/tinyasr) and embedded in `SnapDo.exe`; the speech models are downloaded from the same commit when a user turns voice input on. The commit is in `build\tinyasr.ps1` and `libs\core\Voice\VoiceModels.cs`; change both together. To run the real speech test, point `SNAPDO_VOICE_TEST_DIR` at a folder with the unpacked models and `xx-phrase.f32` clips (see `VoiceTests.Library_RecognizesSpeech`).
 
 The zip holds one `SnapDo.exe` (about 60 MB) that includes .NET, so it runs on any Windows 10/11 PC without installing anything.
 Unzipped exes are in `artifacts\publish\<runtime>\`. A `.sha256` file is written next to each zip.

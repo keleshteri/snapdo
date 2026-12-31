@@ -11,6 +11,9 @@
     .\build\publish.ps1 -Runtime win-x64,win-arm64 -SkipTests
     .\build\publish.ps1 -CertificatePath C:\keys\snapdo.pfx   # code-signed (password in SNAPDO_SIGN_PASSWORD)
     .\build\publish.ps1 -NoInstaller                          # zips only
+    .\build\publish.ps1 -NoVoice                              # without voice input (no Rust needed)
+
+    Voice input needs tinyasr.dll, which build\tinyasr.ps1 builds with Rust (https://rustup.rs) for each runtime.
 
     The installer needs Inno Setup 6.3 or later (winget install JRSoftware.InnoSetup). Without it the
     installer is skipped with a warning, unless -RequireInstaller is given (the release workflow does).
@@ -34,6 +37,8 @@ param(
     [string]$TimestampUrl = 'http://timestamp.digicert.com',
     [switch]$NoInstaller,
     [switch]$RequireInstaller,
+    # Build without voice input (tinyasr.dll needs Rust). By default its absence stops the build.
+    [switch]$NoVoice,
     # Fail unless the checksums can be signed with the release key (the release workflow, for tagged releases).
     [switch]$RequireUpdateSignature
 )
@@ -132,14 +137,23 @@ if (-not $SkipTests) {
     Invoke-Dotnet @('test', (Join-Path $root 'SnapDo.slnx'), '-c', 'Release', "-p:Version=$Version", '--nologo')
 }
 
+if (-not $NoVoice) {
+    Write-Host 'Building the speech library (tinyasr)...' -ForegroundColor Cyan
+    & (Join-Path $PSScriptRoot 'tinyasr.ps1') -Runtime $Runtime
+}
+
 $results = foreach ($rid in $Runtime) {
     Write-Host "Publishing $rid..." -ForegroundColor Cyan
+    $voiceDll = Join-Path $artifacts "native\$rid\tinyasr.dll"
+    if (-not $NoVoice -and -not (Test-Path $voiceDll)) {
+        throw "tinyasr.dll for $rid is missing (build\tinyasr.ps1)."
+    }
     $out = Join-Path $artifacts "publish\$rid"
     if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 
     Invoke-Dotnet @('publish', (Join-Path $root 'apps\desktop\SnapDo.App.csproj'),
         '-c', 'Release', '-r', $rid, '-o', $out, '--nologo',
-        '-p:PublishSingleFile=true', "-p:Version=$Version")
+        '-p:PublishSingleFile=true', "-p:Version=$Version", "-p:IncludeVoice=$(-not $NoVoice)")
 
     $exe = Join-Path $out 'SnapDo.exe'
     if (-not (Test-Path $exe)) { throw "Publish finished but $exe is missing." }
@@ -150,7 +164,9 @@ $results = foreach ($rid in $Runtime) {
 
     $zip = Join-Path $artifacts "SnapDo-$Version-$rid.zip"
     if (Test-Path $zip) { Remove-Item -Force $zip }
-    Compress-Archive -Path $exe -DestinationPath $zip
+    # The licence texts of the third-party code inside SnapDo.exe travel with it.
+    $notices = Join-Path $root 'THIRD-PARTY-NOTICES.txt'
+    Compress-Archive -Path $exe, $notices -DestinationPath $zip
 
     $hash = Write-Checksum $zip
 
@@ -158,7 +174,7 @@ $results = foreach ($rid in $Runtime) {
     if ($iscc) {
         Write-Host "Building the $rid installer..." -ForegroundColor Cyan
         $numeric = ($Version -split '[-+]')[0] + '.0'
-        & $iscc '/Q' "/DAppVersion=$Version" "/DNumericVersion=$numeric" "/DRuntime=$rid" "/DSourceExe=$exe" "/DOutputDir=$artifacts" `
+        & $iscc '/Q' "/DAppVersion=$Version" "/DNumericVersion=$numeric" "/DRuntime=$rid" "/DSourceExe=$exe" "/DNotices=$notices" "/DOutputDir=$artifacts" `
             (Join-Path $root 'installer\SnapDo.iss') | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed for $rid (exit code $LASTEXITCODE)." }
         $setup = Join-Path $artifacts "SnapDo-$Version-$rid-setup.exe"

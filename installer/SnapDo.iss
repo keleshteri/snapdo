@@ -70,6 +70,9 @@ Name: "startup"; Description: "&Start SnapDo when I sign in to Windows"; Flags: 
 
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; Flags: ignoreversion
+#ifdef Notices
+Source: "{#Notices}"; DestDir: "{app}"; Flags: ignoreversion
+#endif
 
 [Icons]
 Name: "{autoprograms}\SnapDo"; Filename: "{app}\SnapDo.exe"

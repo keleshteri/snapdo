@@ -45,6 +45,16 @@ public partial class QuickAddWindow : Window
         Deactivated += (_, _) => CloseOnce();
     }
 
+    /// <summary>Adds spoken words at the end of the task text (voice input while the popup is open).</summary>
+    public void AppendText(string text)
+    {
+        var current = TaskTextBox.Text.TrimEnd();
+        TaskTextBox.Text = current.Length == 0 ? text : current + " " + text;
+        TaskTextBox.CaretIndex = TaskTextBox.Text.Length;
+        Activate();
+        TaskTextBox.Focus();
+    }
+
     private void OnRemoveSourceClicked(object sender, RoutedEventArgs e)
     {
         _source = null;

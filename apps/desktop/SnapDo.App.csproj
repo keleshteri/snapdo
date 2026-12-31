@@ -7,6 +7,21 @@
   <ItemGroup>
     <PackageReference Include="H.NotifyIcon.Wpf" Version="2.4.1" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
+    <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
+  </ItemGroup>
+
+  <!--
+    Voice input: tinyasr.dll (build/tinyasr.ps1 builds it into artifacts/native/<runtime>/) travels inside SnapDo.exe.
+    Without it SnapDo still builds; Settings → Voice then says this copy has no voice input.
+  -->
+  <PropertyGroup>
+    <TinyAsrRuntime Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</TinyAsrRuntime>
+    <TinyAsrRuntime Condition="'$(TinyAsrRuntime)' == '' and '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'">win-arm64</TinyAsrRuntime>
+    <TinyAsrRuntime Condition="'$(TinyAsrRuntime)' == ''">win-x64</TinyAsrRuntime>
+    <TinyAsrDll>$(MSBuildThisFileDirectory)..\..\artifacts\native\$(TinyAsrRuntime)\tinyasr.dll</TinyAsrDll>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(TinyAsrDll)') and '$(IncludeVoice)' != 'False'">
+    <EmbeddedResource Include="$(TinyAsrDll)" LogicalName="native/tinyasr.dll" />
   </ItemGroup>
 
   <!-- The browser extension ships inside SnapDo.exe; Settings → Browser extension unpacks it. -->
