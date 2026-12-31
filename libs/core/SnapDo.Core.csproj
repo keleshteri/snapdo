@@ -10,4 +10,9 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The browser extension's store IDs (one file for the app, the tests and the release workflow). -->
+    <EmbeddedResource Include="..\..\apps\extension\store.json" LogicalName="extension-store.json" />
+  </ItemGroup>
+
 </Project>

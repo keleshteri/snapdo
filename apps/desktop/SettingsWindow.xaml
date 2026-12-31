@@ -133,6 +133,13 @@
                 BorderThickness="1" BorderBrush="#887F8C99">
             <StackPanel>
                 <TextBlock FontWeight="SemiBold" Text="Then add the extension to your browser (once):" />
+                <StackPanel x:Name="StoreLinksPanel" Visibility="Collapsed" Margin="0,6,0,2">
+                    <WrapPanel>
+                        <Button x:Name="ChromeStoreButton" Content="Get it from the Chrome Web Store" Padding="10,2" Margin="0,0,8,4" Click="OnChromeStoreClicked" />
+                        <Button x:Name="EdgeStoreButton" Content="Get it from Edge Add-ons" Padding="10,2" Margin="0,0,8,4" Click="OnEdgeStoreClicked" />
+                    </WrapPanel>
+                    <TextBlock Opacity="0.7" TextWrapping="Wrap" Text="Or load it from SnapDo's folder (Brave, Vivaldi, or without the store):" />
+                </StackPanel>
                 <TextBlock TextWrapping="Wrap" Margin="0,4,0,0">
                     1. Open <Bold>chrome://extensions</Bold> (Chrome, Brave, Vivaldi) or <Bold>edge://extensions</Bold> (Edge).<LineBreak />
                     2. Turn on <Bold>Developer mode</Bold>.<LineBreak />

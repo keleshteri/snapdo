@@ -137,7 +137,7 @@ $results = foreach ($rid in $Runtime) {
     $out = Join-Path $artifacts "publish\$rid"
     if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 
-    Invoke-Dotnet @('publish', (Join-Path $root 'src\SnapDo.App\SnapDo.App.csproj'),
+    Invoke-Dotnet @('publish', (Join-Path $root 'apps\desktop\SnapDo.App.csproj'),
         '-c', 'Release', '-r', $rid, '-o', $out, '--nologo',
         '-p:PublishSingleFile=true', "-p:Version=$Version")
 
@@ -176,6 +176,12 @@ $results = foreach ($rid in $Runtime) {
         SHA256    = $hash
     }
 }
+
+# The browser extension, ready to upload to the Chrome Web Store and Microsoft Edge Add-ons.
+Write-Host 'Packing the browser extension...' -ForegroundColor Cyan
+$extensionZip = Join-Path $artifacts "SnapDo-$Version-browser-extension.zip"
+Invoke-Dotnet @('run', (Join-Path $root 'build\pack-extension.cs'), '--', (Join-Path $root 'apps\extension\src'), $extensionZip)
+Write-Checksum $extensionZip | Out-Null
 
 # The updater only installs a release whose checksum is signed with SnapDo's release key.
 if ($env:SNAPDO_UPDATE_KEY) {

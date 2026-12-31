@@ -1,7 +1,10 @@
 <Solution>
-  <Folder Name="/src/">
-    <Project Path="src/SnapDo.App/SnapDo.App.csproj" />
-    <Project Path="src/SnapDo.Core/SnapDo.Core.csproj" />
+  <Folder Name="/apps/">
+    <Project Path="apps/desktop/SnapDo.App.csproj" />
+  </Folder>
+  <Folder Name="/libs/">
+    <Project Path="libs/core/SnapDo.Core.csproj" />
+    <Project Path="libs/stores/SnapDo.Stores.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/SnapDo.Tests/SnapDo.Tests.csproj" />
