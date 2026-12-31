@@ -9,6 +9,7 @@ using SnapDo.App.Browser;
 using SnapDo.App.Inbox;
 using SnapDo.Core;
 using SnapDo.Core.Browser;
+using SnapDo.Core.Voice;
 
 namespace SnapDo.App;
 
@@ -41,6 +42,7 @@ public partial class SettingsWindow : Window
         _settingBoxes = false;
 
         ShowHotkeys();
+        ShowVoice();
         ShowBackupInfo();
         ShowBrowserStatus();
         ShowInbox();
@@ -53,6 +55,7 @@ public partial class SettingsWindow : Window
             _app.ClickUp.Synced -= OnClickUpSynced;
         };
         Closed += (_, _) => _app.ResumeHotkeys();
+        Closed += (_, _) => _voiceDownload?.Cancel();
     }
 
     // ---- General ----------------------------------------------------------
@@ -92,6 +95,7 @@ public partial class SettingsWindow : Window
     {
         AddHotkeyBox.Text = _app.AddHotkey.ToString();
         SaveHotkeyBox.Text = _app.SaveHotkey.ToString();
+        VoiceHotkeyBox.Text = _app.VoiceHotkey.ToString();
     }
 
     private void ShowHotkeyMessage(string text, bool error)
@@ -154,11 +158,11 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        var isAdd = ReferenceEquals(sender, AddHotkeyBox);
-        var add = isAdd ? gesture : _app.AddHotkey;
-        var save = isAdd ? _app.SaveHotkey : gesture;
+        var add = ReferenceEquals(sender, AddHotkeyBox) ? gesture : _app.AddHotkey;
+        var save = ReferenceEquals(sender, SaveHotkeyBox) ? gesture : _app.SaveHotkey;
+        var voice = ReferenceEquals(sender, VoiceHotkeyBox) ? gesture : _app.VoiceHotkey;
         // ChangeHotkeys registers them, which also ends the recording pause.
-        if (_app.ChangeHotkeys(add, save) is { } error)
+        if (_app.ChangeHotkeys(add, save, voice) is { } error)
         {
             _app.SuspendHotkeys(); // Still recording: keep them free.
             ShowHotkeyMessage(error, error: true);
@@ -172,7 +176,7 @@ public partial class SettingsWindow : Window
 
     private void OnResetHotkeysClicked(object sender, RoutedEventArgs e)
     {
-        if (_app.ChangeHotkeys(HotkeyGesture.DefaultAdd, HotkeyGesture.DefaultSave) is { } error)
+        if (_app.ChangeHotkeys(HotkeyGesture.DefaultAdd, HotkeyGesture.DefaultSave, VoiceSettings.DefaultHotkey) is { } error)
         {
             ShowHotkeyMessage(error, error: true);
             return;
@@ -191,6 +195,191 @@ public partial class SettingsWindow : Window
         return modifiers;
     }
 
+
+    // ---- Voice ------------------------------------------------------------
+
+    private CancellationTokenSource? _voiceDownload;
+
+    private void ShowVoice()
+    {
+        var settings = _app.Voice.Settings;
+        VoiceIntroText.Text =
+            $"Hold {_app.VoiceHotkey} anywhere, say your task and let go: SnapDo writes it down and saves it. " +
+            "Or tap the hotkey once to start and again to finish; Esc cancels. Speech is recognized on this PC " +
+            "(tinyasr, open source): your voice is never recorded to disk or sent anywhere.";
+
+        _settingBoxes = true;
+        VoiceEnabledBox.IsChecked = settings.Enabled;
+        VoiceActionBox.SelectedIndex = settings.Action == VoiceAction.Edit ? 1 : 0;
+        if (VoiceLanguagesPanel.Children.Count == 0)
+        {
+            foreach (var language in VoiceLanguage.All)
+            {
+                var box = new CheckBox { Content = language.Label, Tag = language, Margin = new Thickness(0, 0, 16, 4) };
+                box.Checked += OnVoiceLanguageChanged;
+                box.Unchecked += OnVoiceLanguageChanged;
+                VoiceLanguagesPanel.Children.Add(box);
+            }
+        }
+        foreach (var box in VoiceLanguagesPanel.Children.OfType<CheckBox>())
+        {
+            box.IsChecked = settings.Languages.Contains((VoiceLanguage)box.Tag);
+        }
+        _settingBoxes = false;
+        ShowVoiceStatus();
+    }
+
+    private void ShowVoiceStatus()
+    {
+        var voice = _app.Voice;
+        var downloading = _voiceDownload is not null;
+        if (voice.LibraryProblem is { } problem)
+        {
+            VoiceEnabledBox.IsEnabled = false;
+            VoiceStatusText.Text = problem;
+            VoiceDownloadButton.Visibility = Visibility.Collapsed;
+            VoiceRemoveButton.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var settings = voice.Settings;
+        var missing = voice.Models.MissingDownloadSize(settings.Languages);
+        var installed = voice.Models.InstalledSize();
+        VoiceDownloadButton.Content = downloading ? "Cancel" : $"Download ({VoiceModels.DescribeSize(missing)})";
+        VoiceDownloadButton.Visibility = downloading || missing > 0 ? Visibility.Visible : Visibility.Collapsed;
+        VoiceRemoveButton.Visibility = !downloading && installed > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (downloading)
+        {
+            return; // the progress handler writes the status
+        }
+        VoiceStatusText.ClearValue(TextBlock.ForegroundProperty);
+        VoiceStatusText.Text = (settings.Enabled, missing > 0) switch
+        {
+            (true, true) => "Download the speech models to start (once; they come from the tinyasr project on GitHub).",
+            (true, false) => $"Ready: hold {_app.VoiceHotkey} and speak. The models take {VoiceModels.DescribeSize(installed)} on disk.",
+            (false, _) when installed > 0 => $"Off. The downloaded models take {VoiceModels.DescribeSize(installed)}.",
+            _ => "Off. Turning it on downloads the speech models for the languages you choose (once).",
+        };
+    }
+
+    private void OnVoiceEnabledChanged(object sender, RoutedEventArgs e)
+    {
+        if (_settingBoxes)
+        {
+            return;
+        }
+        var settings = _app.Voice.Settings with { Enabled = VoiceEnabledBox.IsChecked == true };
+        settings.Save(_app.Store);
+        _app.VoiceSettingsChanged();
+        Log.Info($"Voice input: {(settings.Enabled ? "on" : "off")}");
+        ShowVoiceStatus();
+        if (settings.Enabled && _voiceDownload is null && _app.Voice.Models.MissingDownloadSize(settings.Languages) > 0)
+        {
+            _ = DownloadVoiceModelsAsync();
+        }
+    }
+
+    private void OnVoiceLanguageChanged(object sender, RoutedEventArgs e)
+    {
+        if (_settingBoxes)
+        {
+            return;
+        }
+        var chosen = VoiceLanguagesPanel.Children.OfType<CheckBox>()
+            .Where(b => b.IsChecked == true).Select(b => (VoiceLanguage)b.Tag).ToList();
+        if (chosen.Count == 0)
+        {
+            _settingBoxes = true;
+            ((CheckBox)sender).IsChecked = true; // keep at least one
+            _settingBoxes = false;
+            return;
+        }
+        var settings = _app.Voice.Settings with { Languages = chosen };
+        settings.Save(_app.Store);
+        ShowVoiceStatus();
+        if (settings.Enabled && _voiceDownload is null && _app.Voice.Models.MissingDownloadSize(chosen) > 0)
+        {
+            _ = DownloadVoiceModelsAsync();
+        }
+    }
+
+    private void OnVoiceActionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_settingBoxes && VoiceActionBox.SelectedIndex >= 0)
+        {
+            (_app.Voice.Settings with { Action = VoiceActionBox.SelectedIndex == 1 ? VoiceAction.Edit : VoiceAction.Save }).Save(_app.Store);
+        }
+    }
+
+    private void OnVoiceDownloadClicked(object sender, RoutedEventArgs e)
+    {
+        if (_voiceDownload is { } running)
+        {
+            running.Cancel();
+            return;
+        }
+        _ = DownloadVoiceModelsAsync();
+    }
+
+    private async Task DownloadVoiceModelsAsync()
+    {
+        var languages = _app.Voice.Settings.Languages;
+        using var cancel = new CancellationTokenSource();
+        _voiceDownload = cancel;
+        VoiceProgress.Value = 0;
+        VoiceProgress.Visibility = Visibility.Visible;
+        VoiceStatusText.ClearValue(TextBlock.ForegroundProperty);
+        VoiceStatusText.Text = "Downloading…";
+        ShowVoiceStatus();
+        var progress = new Progress<VoiceDownloadProgress>(p =>
+        {
+            if (p.Total > 0)
+            {
+                VoiceProgress.Value = (double)p.Done / p.Total;
+                VoiceStatusText.Text = $"Downloading… {VoiceModels.DescribeSize(p.Done)} of {VoiceModels.DescribeSize(p.Total)}";
+            }
+        });
+        try
+        {
+            await _app.Voice.DownloadAsync(languages, progress, cancel.Token);
+            _voiceDownload = null;
+            ShowVoiceStatus();
+        }
+        catch (OperationCanceledException)
+        {
+            _voiceDownload = null;
+            ShowVoiceStatus();
+            VoiceStatusText.Text = "Download cancelled.";
+        }
+        catch (Exception ex) when (ex is VoiceModelException or IOException or UnauthorizedAccessException)
+        {
+            Log.Error("Voice model download failed", ex);
+            _voiceDownload = null;
+            ShowVoiceStatus();
+            VoiceStatusText.Text = ex.Message;
+            VoiceStatusText.Foreground = ErrorBrush;
+        }
+        finally
+        {
+            VoiceProgress.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private async void OnVoiceRemoveClicked(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await _app.Voice.RemoveModelsAsync();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Error("Removing voice models failed", ex);
+            VoiceStatusText.Text = $"Couldn't remove them: {ex.Message}";
+            VoiceStatusText.Foreground = ErrorBrush;
+            return;
+        }
+        ShowVoiceStatus();
+    }
 
     // ---- Appearance -------------------------------------------------------
 

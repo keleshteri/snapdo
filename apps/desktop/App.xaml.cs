@@ -7,8 +7,10 @@ using SnapDo.App.Browser;
 using SnapDo.App.Capture;
 using SnapDo.App.Inbox;
 using SnapDo.App.Interop;
+using SnapDo.App.Voice;
 using SnapDo.Core;
 using SnapDo.Core.Browser;
+using SnapDo.Core.Voice;
 
 namespace SnapDo.App;
 
@@ -25,6 +27,7 @@ public partial class App : Application
     private TaskbarIcon? _trayIcon;
     private GlobalHotkey? _hotkey;
     private GlobalHotkey? _quickSaveHotkey;
+    private GlobalHotkey? _voiceHotkey;
     private ClipboardWatcher? _clipboard;
     private MainWindow? _mainWindow;
     private QuickAddWindow? _quickAdd;
@@ -46,6 +49,7 @@ public partial class App : Application
     public InboxService Inbox { get; private set; } = null!;
     public ClickUpService ClickUp { get; private set; } = null!;
     public UpdateService Updates { get; private set; } = null!;
+    internal VoiceService Voice { get; private set; } = null!;
 
     /// <summary>Start with Windows; null when the exe path is unknown.</summary>
     public StartupRegistration? StartWithWindows { get; private set; }
@@ -99,6 +103,7 @@ public partial class App : Application
         _trayIcon.ForceCreate();
 
         _clipboard = new ClipboardWatcher();
+        Voice = new VoiceService(Store);
         RegisterHotkeys();
 
         RemoveOldTodoistToken();
@@ -263,6 +268,8 @@ public partial class App : Application
         _backupTimer?.Stop();
         _hotkey?.Dispose();
         _quickSaveHotkey?.Dispose();
+        _voiceHotkey?.Dispose();
+        Voice?.Dispose();
         _clipboard?.Dispose();
         _trayIcon?.Dispose();
         _singleInstance?.Dispose();
@@ -273,12 +280,15 @@ public partial class App : Application
 
     public HotkeyGesture SaveHotkey => HotkeyGesture.Load(Store, HotkeyGesture.SaveSettingKey, HotkeyGesture.DefaultSave);
 
+    public HotkeyGesture VoiceHotkey => VoiceSettings.LoadHotkey(Store);
+
     /// <summary>Registers the saved hotkeys; a notification says if one is taken by another app.</summary>
     private void RegisterHotkeys()
     {
         var errors = new List<string>();
         _hotkey = TryRegisterHotkey(AddHotkey, OnHotkeyPressed, errors);
         _quickSaveHotkey = TryRegisterHotkey(SaveHotkey, OnQuickSaveHotkeyPressed, errors);
+        _voiceHotkey = Voice.Settings.Enabled ? TryRegisterHotkey(VoiceHotkey, OnVoiceHotkeyPressed, errors) : null;
         if (errors.Count > 0)
         {
             ShowNotification("SnapDo", string.Join("\n", errors) + "\nChoose another in Settings.", NotificationIcon.Warning);
@@ -290,8 +300,10 @@ public partial class App : Application
     {
         _hotkey?.Dispose();
         _quickSaveHotkey?.Dispose();
+        _voiceHotkey?.Dispose();
         _hotkey = null;
         _quickSaveHotkey = null;
+        _voiceHotkey = null;
     }
 
     /// <summary>Lets Settings record a shortcut that is in use as a hotkey right now.</summary>
@@ -299,7 +311,7 @@ public partial class App : Application
 
     public void ResumeHotkeys()
     {
-        if (_hotkey is null && _quickSaveHotkey is null)
+        if (_hotkey is null && _quickSaveHotkey is null && _voiceHotkey is null)
         {
             RegisterHotkeys();
         }
@@ -307,34 +319,38 @@ public partial class App : Application
 
     /// <summary>Switches to new hotkeys and saves them. If either can't be registered, the old ones stay.</summary>
     /// <returns>Null on success, or what went wrong.</returns>
-    public string? ChangeHotkeys(HotkeyGesture add, HotkeyGesture save)
+    public string? ChangeHotkeys(HotkeyGesture add, HotkeyGesture save, HotkeyGesture voice)
     {
-        if ((add.Problem ?? save.Problem) is { } problem)
+        if ((add.Problem ?? save.Problem ?? voice.Problem) is { } problem)
         {
             return problem;
         }
-        if (add == save)
+        if (add == save || add == voice || save == voice)
         {
-            return "The two shortcuts must be different.";
+            return "Each shortcut must be different.";
         }
 
         UnregisterHotkeys();
         var errors = new List<string>();
         var newAdd = TryRegisterHotkey(add, OnHotkeyPressed, errors);
         var newSave = TryRegisterHotkey(save, OnQuickSaveHotkeyPressed, errors);
+        var newVoice = Voice.Settings.Enabled ? TryRegisterHotkey(voice, OnVoiceHotkeyPressed, errors) : null;
         if (errors.Count > 0)
         {
             newAdd?.Dispose();
             newSave?.Dispose();
+            newVoice?.Dispose();
             RegisterHotkeys(); // back to the saved ones
             return string.Join("\n", errors);
         }
 
         _hotkey = newAdd;
         _quickSaveHotkey = newSave;
+        _voiceHotkey = newVoice;
         Store.SetSetting(HotkeyGesture.AddSettingKey, add == HotkeyGesture.DefaultAdd ? null : add.ToString());
         Store.SetSetting(HotkeyGesture.SaveSettingKey, save == HotkeyGesture.DefaultSave ? null : save.ToString());
-        Log.Info($"Hotkeys changed to {add} and {save}");
+        Store.SetSetting(VoiceSettings.HotkeyKey, voice == VoiceSettings.DefaultHotkey ? null : voice.ToString());
+        Log.Info($"Hotkeys changed to {add}, {save} and {voice} (voice)");
         HotkeysChanged();
         return null;
     }
@@ -434,6 +450,83 @@ public partial class App : Application
         finally
         {
             _capturing = false;
+        }
+    }
+
+    /// <summary>Voice input was turned on or off, or its languages changed: (un)register its hotkey.</summary>
+    public void VoiceSettingsChanged()
+    {
+        UnregisterHotkeys();
+        RegisterHotkeys();
+    }
+
+    /// <summary>The voice hotkey: listen, then save what was said as a task (or open it in the popup).</summary>
+    private async void OnVoiceHotkeyPressed(object? sender, EventArgs e)
+    {
+        if (Voice.IsListening)
+        {
+            _ = Voice.HotkeyPressedAsync(VoiceHotkey); // tap mode: this press finishes the recording
+            return;
+        }
+        if (Voice.SetupProblem() is { } problem)
+        {
+            ShowNotification("Voice input isn't ready", problem + " Finish setting it up in Settings → Voice.", NotificationIcon.Warning);
+            ShowSettings();
+            return;
+        }
+
+        // Where you were when you started speaking, as for the other hotkeys (never the page of a private window).
+        TaskSource? source = null;
+        Task<string?> urlTask = Task.FromResult<string?>(null);
+        ForegroundApp? app = null;
+        try
+        {
+            app = ForegroundApp.Current();
+            if (!app.IsSnapDo && !app.IsPrivateWindow)
+            {
+                urlTask = BrowserUrlReader.TryReadAsync(app.Handle, app.BrowserKind, UrlReadTimeout);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Voice: couldn't read the foreground app", ex);
+        }
+
+        try
+        {
+            var result = await Voice.HotkeyPressedAsync(VoiceHotkey);
+            if (result is null)
+            {
+                return;
+            }
+            if (app is { IsSnapDo: false })
+            {
+                source = app.IsPrivateWindow
+                    ? new TaskSource(app.AppName, app.ProcessName, app.ExePath, null, null)
+                    : new TaskSource(app.AppName, app.ProcessName, app.ExePath, app.WindowTitle, await urlTask);
+            }
+
+            if (_quickAdd is not null)
+            {
+                _quickAdd.AppendText(result.Text); // speaking while the popup is open types into it
+                return;
+            }
+            if (Voice.Settings.Action == VoiceAction.Edit)
+            {
+                ShowQuickAdd(result.Text, null, source);
+                return;
+            }
+            var text = TaskText.Normalize(result.Text);
+            var item = Store.Add(text, source);
+            RefreshMainWindowIfVisible();
+            ShowNotification("Saved to SnapDo ✓ (spoken)",
+                TaskText.Preview(text) + (item.Source is { } s ? $"{Environment.NewLine}from {s.Label}" : string.Empty),
+                NotificationIcon.Info, NotificationKind.OpenList);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Voice input failed", ex);
+            ShowNotification("SnapDo", "Voice input failed. See snapdo.log in %AppData%\\SnapDo.", NotificationIcon.Warning);
         }
     }
 
