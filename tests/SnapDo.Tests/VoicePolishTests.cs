@@ -124,6 +124,29 @@ public class VoicePolishTests
         }
     }
 
+    [Theory]
+    [InlineData(VoiceMouseButton.None, true)]
+    [InlineData(VoiceMouseButton.Back, true)]
+    [InlineData(VoiceMouseButton.Forward, false)]
+    [InlineData(VoiceMouseButton.Middle, false)]
+    public void Settings_MouseButtonRoundTrip(VoiceMouseButton button, bool types)
+    {
+        var store = NewStore(out var dir);
+        try
+        {
+            Assert.Equal(VoiceMouseButton.None, VoiceSettings.Load(store).MouseButton); // off unless chosen
+            Assert.True(VoiceSettings.Load(store).MouseTypes);
+            (VoiceSettings.Default with { MouseButton = button, MouseTypes = types }).Save(store);
+            var loaded = VoiceSettings.Load(store);
+            Assert.Equal(button, loaded.MouseButton);
+            Assert.Equal(types, loaded.MouseTypes);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     // ---- Recent dictations -----------------------------------------------
 
     [Fact]

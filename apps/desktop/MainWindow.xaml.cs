@@ -15,6 +15,26 @@ namespace SnapDo.App;
 /// </summary>
 public partial class MainWindow : Window
 {
+    // ---- Voice messages dropped on the list ------------------------------
+
+    private void OnFileDragOver(object sender, DragEventArgs e)
+    {
+        if (Voice.TranscribeWindow.DroppedAudio(e.Data) is not null)
+        {
+            e.Effects = DragDropEffects.Copy;
+            e.Handled = true;
+        }
+    }
+
+    private void OnFileDrop(object sender, DragEventArgs e)
+    {
+        if (Voice.TranscribeWindow.DroppedAudio(e.Data) is { } path)
+        {
+            e.Handled = true;
+            ((App)Application.Current).ShowTranscribe(path);
+        }
+    }
+
     public const string ShowDoneSettingKey = "list.showDone";
 
     private static readonly TimeSpan UndoTime = TimeSpan.FromSeconds(15);

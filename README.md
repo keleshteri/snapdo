@@ -42,6 +42,14 @@ Say a task instead of typing it. Turn it on in **Settings → Voice** and choose
 - Recognition runs on your PC with [tinyasr](https://github.com/dkaraush/tinyasr) (Apache-2.0): it works offline, and your voice is never saved or sent anywhere. The models leave memory after 10 minutes without use.
 - English words inside a Persian sentence come out in Persian letters (one language per recording).
 
+### Hold a mouse button to talk
+
+In **Settings → Voice → Hold a mouse button to talk**, choose the back or forward side button (or the wheel button) and whether it does voice typing or a voice task. Hold it and speak, or click once to start and again to finish; Esc cancels. SnapDo keeps that button for itself, so it no longer goes back or forward in browsers (the wheel button: middle-click no longer works elsewhere). Off until you choose a button.
+
+### Voice messages and audio files
+
+Turn a Telegram or WhatsApp voice message, or an MP3, M4A, WAV, WMA, FLAC or MP4 file, into text: **Transcribe a voice message…** in the tray menu or in Settings → Voice, or drop the file on the task list. In Telegram Desktop, right-click a voice message → **Save As** (the dialog opens in Downloads\Telegram Desktop). SnapDo works out the language, shows the text to check, and you **Save as task** (with the file as its source) or **Copy** it. Up to 30 minutes per file, recognized on your PC like everything else; a one-minute message takes a few seconds.
+
 ### Making voice input better
 
 In **Settings → Voice**:

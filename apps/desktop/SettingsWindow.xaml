@@ -88,6 +88,30 @@
                   Content="Tidy Persian spelling: ی and ک, and half-spaces as in می‌خواهم and کتاب‌ها" />
         <CheckBox x:Name="VoiceQuietMediaBox" Margin="0,6,0,0" Checked="OnVoiceOptionChanged" Unchecked="OnVoiceOptionChanged"
                   Content="Turn music and videos down while I speak (calls are left alone)" />
+        <DockPanel Margin="0,12,0,0">
+            <TextBlock Text="Hold a mouse button to talk:" VerticalAlignment="Center" Margin="0,0,10,0" />
+            <ComboBox x:Name="VoiceMouseBox" Width="250" HorizontalAlignment="Left" SelectionChanged="OnVoiceMouseChanged"
+                      AutomationProperties.Name="Hold a mouse button to talk">
+                <ComboBoxItem Content="Off" />
+                <ComboBoxItem Content="Back side button" />
+                <ComboBoxItem Content="Forward side button" />
+                <ComboBoxItem Content="Middle button (wheel)" />
+            </ComboBox>
+        </DockPanel>
+        <DockPanel x:Name="VoiceMouseActionPanel" Margin="20,6,0,0">
+            <TextBlock Text="It does:" VerticalAlignment="Center" Margin="0,0,10,0" />
+            <ComboBox x:Name="VoiceMouseActionBox" Width="250" HorizontalAlignment="Left" SelectionChanged="OnVoiceMouseChanged"
+                      AutomationProperties.Name="The mouse button does">
+                <ComboBoxItem Content="Voice typing (in any app)" />
+                <ComboBoxItem Content="Voice task (saved in SnapDo)" />
+            </ComboBox>
+        </DockPanel>
+        <TextBlock x:Name="VoiceMouseText" Opacity="0.7" FontSize="11" TextWrapping="Wrap" Margin="20,2,0,0" />
+        <DockPanel Margin="0,12,0,0">
+            <Button DockPanel.Dock="Left" Content="Transcribe a voice message…" Padding="10,2" Click="OnTranscribeClicked" />
+            <TextBlock Opacity="0.7" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" Margin="10,0,0,0"
+                       Text="Telegram or WhatsApp voice messages, MP3, M4A, WAV… Or drop the file on the task list." />
+        </DockPanel>
         <TextBlock Text="Word fixes, for words it keeps getting wrong (one per line):" Margin="0,12,0,4" />
         <TextBox x:Name="VoiceFixesBox" AcceptsReturn="True" Height="70" VerticalScrollBarVisibility="Auto" TextWrapping="NoWrap"
                  LostKeyboardFocus="OnVoiceFixesUnfocused" AutomationProperties.Name="Word fixes" />

@@ -20,10 +20,27 @@ public enum TypingMethod
     Type,
 }
 
+/// <summary>A mouse button you can hold to talk, instead of a shortcut.</summary>
+public enum VoiceMouseButton
+{
+    None,
+
+    /// <summary>The side button nearer to you (XButton1; "back" in browsers).</summary>
+    Back,
+
+    /// <summary>The side button further forward (XButton2).</summary>
+    Forward,
+
+    /// <summary>The wheel button. Middle-click then no longer works elsewhere.</summary>
+    Middle,
+}
+
 /// <summary>Voice input settings, kept in the settings table.</summary>
 /// <param name="Typing">Voice typing: a second hotkey types what you say into the app you're using.</param>
 /// <param name="PersianCleanup">Persian ی/ک and half-spaces in what you say in Persian.</param>
 /// <param name="QuietMedia">Turn other apps' sound down while you speak.</param>
+/// <param name="MouseButton">A mouse button to hold to talk, or None.</param>
+/// <param name="MouseTypes">True: the mouse button does voice typing; false: it makes a voice task.</param>
 public sealed record VoiceSettings(
     bool Enabled,
     IReadOnlyList<VoiceLanguage> Languages,
@@ -31,7 +48,9 @@ public sealed record VoiceSettings(
     bool Typing = true,
     TypingMethod Method = TypingMethod.Paste,
     bool PersianCleanup = true,
-    bool QuietMedia = false)
+    bool QuietMedia = false,
+    VoiceMouseButton MouseButton = VoiceMouseButton.None,
+    bool MouseTypes = true)
 {
     public const string EnabledKey = "voice.enabled";
     public const string LanguagesKey = "voice.languages";
@@ -42,6 +61,8 @@ public sealed record VoiceSettings(
     public const string TypingHotkeyKey = "hotkey.voicetyping";
     public const string PersianCleanupKey = "voice.persian";
     public const string QuietMediaKey = "voice.quietmedia";
+    public const string MouseButtonKey = "voice.mouse";
+    public const string MouseActionKey = "voice.mouse.action";
 
     /// <summary>Hold to talk, or tap once to start and again to stop.</summary>
     public static readonly HotkeyGesture DefaultHotkey = new(HotkeyModifiers.Ctrl | HotkeyModifiers.Alt, (uint)'V');
@@ -61,7 +82,15 @@ public sealed record VoiceSettings(
             store.GetSetting(TypingKey) != "0",
             store.GetSetting(MethodKey) == "type" ? TypingMethod.Type : TypingMethod.Paste,
             store.GetSetting(PersianCleanupKey) != "0",
-            store.GetSetting(QuietMediaKey) == "1");
+            store.GetSetting(QuietMediaKey) == "1",
+            store.GetSetting(MouseButtonKey) switch
+            {
+                "back" => VoiceMouseButton.Back,
+                "forward" => VoiceMouseButton.Forward,
+                "middle" => VoiceMouseButton.Middle,
+                _ => VoiceMouseButton.None,
+            },
+            store.GetSetting(MouseActionKey) != "task");
     }
 
     public void Save(TaskStore store)
@@ -73,6 +102,8 @@ public sealed record VoiceSettings(
         store.SetSetting(MethodKey, Method == TypingMethod.Type ? "type" : null);
         store.SetSetting(PersianCleanupKey, PersianCleanup ? null : "0");
         store.SetSetting(QuietMediaKey, QuietMedia ? "1" : null);
+        store.SetSetting(MouseButtonKey, MouseButton == VoiceMouseButton.None ? null : MouseButton.ToString().ToLowerInvariant());
+        store.SetSetting(MouseActionKey, MouseTypes ? null : "task");
     }
 
     /// <summary>"en,fa" → those languages in settings order; unknown codes and repeats are dropped.</summary>

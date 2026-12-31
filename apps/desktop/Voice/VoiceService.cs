@@ -8,6 +8,12 @@ using static SnapDo.App.Interop.NativeMethods;
 
 namespace SnapDo.App.Voice;
 
+/// <summary>What starts listening: a hotkey or a mouse button, and how to tell it's still held.</summary>
+internal sealed record VoiceTrigger(string Name, Func<bool> IsHeld)
+{
+    public static VoiceTrigger Key(HotkeyGesture gesture) => new(gesture.ToString(), () => IsKeyDown((ushort)gesture.Key));
+}
+
 /// <summary>What was said, and in which language.</summary>
 internal sealed record VoiceResult(string Text, VoiceLanguage? Language);
 
@@ -118,12 +124,43 @@ internal sealed class VoiceService : IDisposable
     }
 
     /// <summary>
-    /// Handles a press of the voice hotkey. While listening in tap mode it finishes that recording (and returns null);
+    /// Transcribes a voice message or other audio file in the languages chosen in Settings. Empty text when
+    /// there's no speech in it. Runs alongside dictation on the same worker, so a long file holds a dictation
+    /// back until it's done.
+    /// </summary>
+    /// <exception cref="AudioFileException">The file can't be read, or is too long.</exception>
+    public async Task<VoiceResult> TranscribeFileAsync(string path, IProgress<double> progress, CancellationToken cancel)
+    {
+        var settings = Settings;
+        var audio = await Task.Run(() => AudioFile.Read(path, cancel), cancel);
+        _unloadTimer.Stop();
+        try
+        {
+            _engine ??= new SpeechEngine(Models);
+            var engine = _engine;
+            var watch = Stopwatch.StartNew();
+            var (text, language) = await _worker.Run(() => engine.TranscribeFile(audio, settings.Languages, progress.Report, cancel));
+            Log.Info($"Voice: file of {audio.Length / (double)SpeechEngine.SampleRate:F1} s in {language?.Code ?? "?"}, " +
+                     $"{text.Length} characters, {watch.Elapsed.TotalSeconds:F1} s");
+            text = settings.Tidy(text, language, VoiceReplacements.Load(_store));
+            return new VoiceResult(text, language);
+        }
+        finally
+        {
+            if (!_busy)
+            {
+                _unloadTimer.Start();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Handles a press of a voice hotkey or the voice mouse button. While listening in tap mode it finishes that recording (and returns null);
     /// otherwise it listens until the hotkey is let go (or pressed again), then returns what was said: null when
     /// cancelled or nothing was understood (the overlay says why).
     /// </summary>
     /// <param name="listening">What the voice bar says while you speak, e.g. "Listening for Telegram".</param>
-    public async Task<VoiceResult?> HotkeyPressedAsync(HotkeyGesture gesture, string listening = "Listening")
+    public async Task<VoiceResult?> TriggerPressedAsync(VoiceTrigger trigger, string listening = "Listening")
     {
         if (_busy)
         {
@@ -140,7 +177,7 @@ internal sealed class VoiceService : IDisposable
         var lowering = Settings.QuietMedia ? _quietMedia.LowerAsync() : null;
         try
         {
-            return await ListenAsync(gesture, listening);
+            return await ListenAsync(trigger, listening);
         }
         finally
         {
@@ -154,7 +191,7 @@ internal sealed class VoiceService : IDisposable
         }
     }
 
-    private async Task<VoiceResult?> ListenAsync(HotkeyGesture gesture, string listening)
+    private async Task<VoiceResult?> ListenAsync(VoiceTrigger trigger, string listening)
     {
         var overlay = _overlay ??= new VoiceOverlay();
         overlay.SetText(string.Empty, false); // nothing left over from the last time
@@ -211,8 +248,8 @@ internal sealed class VoiceService : IDisposable
         var stop = _stop;
         var shownText = string.Empty;
         string ListeningHint() => _tapMode
-            ? $"{listening}… press {gesture} again to finish · Esc cancels"
-            : $"{listening}… let go of {gesture} to finish · Esc cancels";
+            ? $"{listening}… press {trigger.Name} again to finish · Esc cancels"
+            : $"{listening}… let go of {trigger.Name} to finish · Esc cancels";
         // Esc belongs to SnapDo while you speak, so it doesn't also close the chat or dialog you're typing into.
         // If another app holds Esc as a hotkey, the key check below still sees it.
         using var escape = TryRegisterEscape(() => stop.TrySetResult(false));
@@ -228,7 +265,7 @@ internal sealed class VoiceService : IDisposable
                     overlay.SetText(shownText, rightToLeft);
                 }
             }
-            if (!_tapMode && !IsKeyDown((ushort)gesture.Key))
+            if (!_tapMode && !trigger.IsHeld())
             {
                 if (pressed.Elapsed < TapThreshold)
                 {

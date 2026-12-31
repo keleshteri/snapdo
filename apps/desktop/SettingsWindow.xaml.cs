@@ -226,6 +226,9 @@ public partial class SettingsWindow : Window
         VoiceTypingMethodBox.IsEnabled = settings.Typing;
         VoicePersianBox.IsChecked = settings.PersianCleanup;
         VoiceQuietMediaBox.IsChecked = settings.QuietMedia;
+        VoiceMouseBox.SelectedIndex = (int)settings.MouseButton;
+        VoiceMouseActionBox.SelectedIndex = settings.MouseTypes ? 0 : 1;
+        ShowVoiceMouse(settings.MouseButton);
         if (!VoiceFixesBox.IsKeyboardFocusWithin)
         {
             ShowVoiceFixes(VoiceReplacements.Load(_app.Store));
@@ -354,6 +357,36 @@ public partial class SettingsWindow : Window
             }).Save(_app.Store);
         }
     }
+
+    private void OnVoiceMouseChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_settingBoxes || VoiceMouseBox.SelectedIndex < 0 || VoiceMouseActionBox.SelectedIndex < 0)
+        {
+            return;
+        }
+        var settings = _app.Voice.Settings with
+        {
+            MouseButton = (VoiceMouseButton)VoiceMouseBox.SelectedIndex,
+            MouseTypes = VoiceMouseActionBox.SelectedIndex == 0,
+        };
+        settings.Save(_app.Store);
+        _app.VoiceSettingsChanged();
+        ShowVoiceMouse(settings.MouseButton);
+        Log.Info($"Voice mouse button: {settings.MouseButton}, {(settings.MouseTypes ? "typing" : "task")}");
+    }
+
+    private void ShowVoiceMouse(VoiceMouseButton button)
+    {
+        VoiceMouseActionPanel.IsEnabled = button != VoiceMouseButton.None;
+        VoiceMouseText.Text = button switch
+        {
+            VoiceMouseButton.None => "Most mice have two side buttons, under your thumb.",
+            VoiceMouseButton.Middle => "Hold it and speak, or click once to start and again to finish. Middle-click then doesn't work in other apps (such as opening links in a new tab).",
+            _ => "Hold it and speak, or click once to start and again to finish. It no longer goes back or forward in browsers.",
+        };
+    }
+
+    private void OnTranscribeClicked(object sender, RoutedEventArgs e) => _app.ShowTranscribe();
 
     private void OnVoiceFixesUnfocused(object sender, KeyboardFocusChangedEventArgs e)
     {

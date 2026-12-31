@@ -14,6 +14,7 @@
                 <ContextMenu>
                     <MenuItem x:Name="QuickAddMenuItem" Header="Quick add…" Click="OnQuickAddClicked" />
                     <MenuItem x:Name="RecentDictationsMenuItem" Header="Copy a recent dictation" Visibility="Collapsed" />
+                    <MenuItem x:Name="TranscribeMenuItem" Header="Transcribe a voice message…" Click="OnTranscribeMenuClicked" Visibility="Collapsed" />
                     <MenuItem Header="Open SnapDo" Click="OnOpenClicked" FontWeight="Bold" />
                     <MenuItem x:Name="InboxMenuItem" Header="Inbox" Click="OnInboxMenuClicked" />
                     <MenuItem Header="Settings…" Click="OnSettingsClicked" />
