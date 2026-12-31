@@ -56,6 +56,11 @@ internal sealed class VoiceService : IDisposable
 
     public VoiceModels Models { get; }
 
+    /// <summary>The last things you said (memory only), to copy again from the tray menu.</summary>
+    public RecentDictations Recent { get; } = new();
+
+    private readonly QuietMedia _quietMedia = new();
+
     public VoiceSettings Settings => VoiceSettings.Load(_store);
 
     public bool IsListening => _busy;
@@ -132,12 +137,18 @@ internal sealed class VoiceService : IDisposable
         _tapMode = false;
         _overlayGeneration++; // a problem still showing gives way to the new recording
         _unloadTimer.Stop();
+        var lowering = Settings.QuietMedia ? _quietMedia.LowerAsync() : null;
         try
         {
             return await ListenAsync(gesture, listening);
         }
         finally
         {
+            if (lowering is not null)
+            {
+                await lowering;
+                await _quietMedia.RestoreAsync();
+            }
             _busy = false;
             _unloadTimer.Start();
         }
@@ -293,6 +304,7 @@ internal sealed class VoiceService : IDisposable
             return null;
         }
         Log.Info($"Voice: {utterance!.Seconds:F1} s in {utterance.Language?.Code ?? "?"}, {text.Length} characters");
+        text = settings.Tidy(text, utterance.Language, VoiceReplacements.Load(_store));
 
         if (text.Length == 0)
         {
@@ -302,6 +314,7 @@ internal sealed class VoiceService : IDisposable
             return null;
         }
         overlay.Hide();
+        Recent.Add(text);
         return new VoiceResult(text, utterance.Language);
     }
 
@@ -357,6 +370,7 @@ internal sealed class VoiceService : IDisposable
     public void Dispose()
     {
         _stop?.TrySetResult(false);
+        _quietMedia.RestoreAsync().Wait(TimeSpan.FromSeconds(2)); // never leave other apps turned down
         if (_engine is { } engine)
         {
             _worker.Post(engine.Dispose);

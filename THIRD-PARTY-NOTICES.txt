@@ -11,7 +11,7 @@ same repository, under the Apache License 2.0, except silero_vad.onnx
 (Silero VAD, https://github.com/snakers4/silero-vad, MIT License).
 
 ================================================================================
-NAudio (microphone recording)
+NAudio (microphone recording; turning other apps down while you speak)
 https://github.com/naudio/NAudio
 MIT License. Copyright (c) Mark Heath 2023
 

@@ -22,12 +22,16 @@ public enum TypingMethod
 
 /// <summary>Voice input settings, kept in the settings table.</summary>
 /// <param name="Typing">Voice typing: a second hotkey types what you say into the app you're using.</param>
+/// <param name="PersianCleanup">Persian ی/ک and half-spaces in what you say in Persian.</param>
+/// <param name="QuietMedia">Turn other apps' sound down while you speak.</param>
 public sealed record VoiceSettings(
     bool Enabled,
     IReadOnlyList<VoiceLanguage> Languages,
     VoiceAction Action,
     bool Typing = true,
-    TypingMethod Method = TypingMethod.Paste)
+    TypingMethod Method = TypingMethod.Paste,
+    bool PersianCleanup = true,
+    bool QuietMedia = false)
 {
     public const string EnabledKey = "voice.enabled";
     public const string LanguagesKey = "voice.languages";
@@ -36,6 +40,8 @@ public sealed record VoiceSettings(
     public const string TypingKey = "voice.typing";
     public const string MethodKey = "voice.typing.method";
     public const string TypingHotkeyKey = "hotkey.voicetyping";
+    public const string PersianCleanupKey = "voice.persian";
+    public const string QuietMediaKey = "voice.quietmedia";
 
     /// <summary>Hold to talk, or tap once to start and again to stop.</summary>
     public static readonly HotkeyGesture DefaultHotkey = new(HotkeyModifiers.Ctrl | HotkeyModifiers.Alt, (uint)'V');
@@ -53,7 +59,9 @@ public sealed record VoiceSettings(
             languages.Count > 0 ? languages : Default.Languages,
             store.GetSetting(ActionKey) == "edit" ? VoiceAction.Edit : VoiceAction.Save,
             store.GetSetting(TypingKey) != "0",
-            store.GetSetting(MethodKey) == "type" ? TypingMethod.Type : TypingMethod.Paste);
+            store.GetSetting(MethodKey) == "type" ? TypingMethod.Type : TypingMethod.Paste,
+            store.GetSetting(PersianCleanupKey) != "0",
+            store.GetSetting(QuietMediaKey) == "1");
     }
 
     public void Save(TaskStore store)
@@ -63,6 +71,8 @@ public sealed record VoiceSettings(
         store.SetSetting(ActionKey, Action == VoiceAction.Edit ? "edit" : null);
         store.SetSetting(TypingKey, Typing ? null : "0");
         store.SetSetting(MethodKey, Method == TypingMethod.Type ? "type" : null);
+        store.SetSetting(PersianCleanupKey, PersianCleanup ? null : "0");
+        store.SetSetting(QuietMediaKey, QuietMedia ? "1" : null);
     }
 
     /// <summary>"en,fa" → those languages in settings order; unknown codes and repeats are dropped.</summary>
@@ -73,6 +83,16 @@ public sealed record VoiceSettings(
     }
 
     public static HotkeyGesture LoadHotkey(TaskStore store) => HotkeyGesture.Load(store, HotkeyKey, DefaultHotkey);
+
+    /// <summary>What you said, tidied: Persian spelling (when on and spoken in Persian), then your word fixes.</summary>
+    public string Tidy(string text, VoiceLanguage? language, VoiceReplacements fixes)
+    {
+        if (PersianCleanup && language == VoiceLanguage.Persian)
+        {
+            text = PersianText.Clean(text);
+        }
+        return fixes.Apply(text);
+    }
 
     public static HotkeyGesture LoadTypingHotkey(TaskStore store) => HotkeyGesture.Load(store, TypingHotkeyKey, DefaultTypingHotkey);
 }

@@ -23,6 +23,8 @@ public partial class VoiceOverlay : Window
             var hwnd = new WindowInteropHelper(this).Handle;
             var style = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
             SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT));
+            // Left out of screenshots, recordings and screen sharing (Windows 10 2004 and later; older ones show it).
+            SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
         };
         SizeChanged += (_, _) => PlaceAtBottom();
     }

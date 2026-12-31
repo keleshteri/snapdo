@@ -103,6 +103,7 @@ public partial class App : Application
         _trayIcon = (TaskbarIcon)FindResource("TrayIcon");
         _trayIcon.TrayMouseDoubleClick += (_, _) => ShowMainWindow();
         _trayIcon.ForceCreate();
+        _trayIcon.ContextMenu!.Opened += (_, _) => ShowRecentDictations();
 
         _clipboard = new ClipboardWatcher();
         Voice = new VoiceService(Store);
@@ -541,6 +542,26 @@ public partial class App : Application
         {
             Log.Error("Voice input failed", ex);
             ShowNotification("SnapDo", "Voice input failed. See snapdo.log in %AppData%\\SnapDo.", NotificationIcon.Warning);
+        }
+    }
+
+    /// <summary>The tray menu's recent dictations (memory only): click one to put it on the clipboard.</summary>
+    private void ShowRecentDictations()
+    {
+        var menu = _trayIcon!.ContextMenu!.Items.OfType<System.Windows.Controls.MenuItem>().First(i => i.Name == "RecentDictationsMenuItem");
+        var recent = Voice.Recent.Items;
+        menu.Visibility = recent.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        menu.Items.Clear();
+        foreach (var text in recent)
+        {
+            var item = new System.Windows.Controls.MenuItem { Header = new System.Windows.Controls.TextBlock { Text = RecentDictations.Preview(text) }, ToolTip = text };
+            item.Click += async (_, _) =>
+            {
+                _clipboard?.Suppress(TimeSpan.FromSeconds(1));
+                await SelectionCapture.RetryAsync<object?>(() => { Clipboard.SetText(text); return null; });
+                ShowNotification("Copied", "Press Ctrl+V to paste it.", NotificationIcon.Info);
+            };
+            menu.Items.Add(item);
         }
     }
 

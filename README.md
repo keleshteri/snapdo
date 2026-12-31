@@ -42,6 +42,15 @@ Say a task instead of typing it. Turn it on in **Settings → Voice** and choose
 - Recognition runs on your PC with [tinyasr](https://github.com/dkaraush/tinyasr) (Apache-2.0): it works offline, and your voice is never saved or sent anywhere. The models leave memory after 10 minutes without use.
 - English words inside a Persian sentence come out in Persian letters (one language per recording).
 
+### Making voice input better
+
+In **Settings → Voice**:
+
+- **Tidy Persian spelling** (on): Persian ی and ک instead of the Arabic letters, and half-spaces where Persian writing uses them: می‌خواهم, کتاب‌ها, بزرگ‌تر, خانه‌ای.
+- **Word fixes**: one per line, what it types → what you want, such as `snap do → SnapDo` for names and terms it keeps getting wrong. Whole words, any case; `->` works too, and an empty right side removes the word. They apply to voice tasks and voice typing.
+- **Turn music and videos down while I speak** (off): other apps drop to 20% of their volume while SnapDo listens and come back afterwards. Call apps (Teams, Zoom, Discord, Telegram, WhatsApp…) are left alone.
+- The voice bar is left out of screenshots, recordings and screen sharing.
+
 ### Voice typing in any app
 
 Type by talking in any app: Telegram, Slack, WhatsApp, a browser, Word. It's on once voice input is on.
@@ -49,6 +58,7 @@ Type by talking in any app: Telegram, Slack, WhatsApp, a browser, Word. It's on 
 - Click into a text box, **hold Ctrl+Shift+Space**, speak and let go: the words are typed where the cursor is. Tapping and **Esc** work as above. The bar never takes the focus away from the app you're typing in, and while you speak Esc goes to SnapDo only, so it doesn't close your chat.
 - Nothing is saved in SnapDo. Speak again into the same window and the new words follow the last ones with a space.
 - **Put the words in by** *Pasting* (the default: fast, works almost everywhere; SnapDo puts your clipboard back right after and asks clipboard history to skip it) or *Typing them letter by letter* (slower, for the rare app that ignores pasting). A new line is typed as Shift+Enter, so a chat app doesn't send the message early.
+- **Copy a recent dictation** in the tray menu has the last five things you said, in case one went nowhere (say, no text box had the cursor). They're kept in memory only and are gone when SnapDo closes.
 - SnapDo never types into password boxes. It can't type into apps running as administrator (Windows blocks it), and if you switched windows while speaking it doesn't type at all: then the words are left on the clipboard and a notification says so.
 
 ### The task list
