@@ -224,6 +224,12 @@ public partial class SettingsWindow : Window
             "Nothing is saved in SnapDo. SnapDo never types into password boxes.";
         VoiceTypingMethodBox.SelectedIndex = settings.Method == TypingMethod.Type ? 1 : 0;
         VoiceTypingMethodBox.IsEnabled = settings.Typing;
+        VoicePersianBox.IsChecked = settings.PersianCleanup;
+        VoiceQuietMediaBox.IsChecked = settings.QuietMedia;
+        if (!VoiceFixesBox.IsKeyboardFocusWithin)
+        {
+            ShowVoiceFixes(VoiceReplacements.Load(_app.Store));
+        }
         if (VoiceLanguagesPanel.Children.Count == 0)
         {
             foreach (var language in VoiceLanguage.All)
@@ -335,6 +341,36 @@ public partial class SettingsWindow : Window
         VoiceTypingMethodBox.IsEnabled = settings.Typing;
         _app.VoiceSettingsChanged();
         Log.Info($"Voice typing: {(settings.Typing ? "on" : "off")}");
+    }
+
+    private void OnVoiceOptionChanged(object sender, RoutedEventArgs e)
+    {
+        if (!_settingBoxes)
+        {
+            (_app.Voice.Settings with
+            {
+                PersianCleanup = VoicePersianBox.IsChecked == true,
+                QuietMedia = VoiceQuietMediaBox.IsChecked == true,
+            }).Save(_app.Store);
+        }
+    }
+
+    private void OnVoiceFixesUnfocused(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        var fixes = VoiceReplacements.Parse(VoiceFixesBox.Text);
+        fixes.Save(_app.Store);
+        ShowVoiceFixes(fixes);
+    }
+
+    private void ShowVoiceFixes(VoiceReplacements fixes)
+    {
+        VoiceFixesBox.Text = fixes.ToString();
+        VoiceFixesText.Text = fixes.Count switch
+        {
+            0 => "Write what it types, an arrow and what you want, e.g. snap do → SnapDo (-> works too). Whole words, any case.",
+            1 => "1 fix. Whole words, any case; -> works as the arrow too.",
+            var n => $"{n} fixes. Whole words, any case; -> works as the arrow too.",
+        };
     }
 
     private void OnVoiceTypingMethodChanged(object sender, SelectionChangedEventArgs e)
