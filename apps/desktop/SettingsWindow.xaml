@@ -32,6 +32,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <TextBlock Grid.Row="0" Text="Capture and edit:" VerticalAlignment="Center" Margin="0,0,10,6" />
             <TextBox x:Name="AddHotkeyBox" Grid.Row="0" Grid.Column="1" Margin="0,0,0,6" IsReadOnly="True"
@@ -41,8 +42,12 @@
             <TextBox x:Name="SaveHotkeyBox" Grid.Row="1" Grid.Column="1" Margin="0,0,0,6" IsReadOnly="True"
                      VerticalContentAlignment="Center" IsReadOnlyCaretVisible="False" Cursor="Hand"
                      PreviewKeyDown="OnHotkeyBoxKeyDown" GotKeyboardFocus="OnHotkeyBoxFocused" LostKeyboardFocus="OnHotkeyBoxUnfocused" />
-            <TextBlock Grid.Row="2" Text="Voice (hold to talk):" VerticalAlignment="Center" Margin="0,0,10,0" />
-            <TextBox x:Name="VoiceHotkeyBox" Grid.Row="2" Grid.Column="1" IsReadOnly="True"
+            <TextBlock Grid.Row="2" Text="Voice task (hold to talk):" VerticalAlignment="Center" Margin="0,0,10,6" />
+            <TextBox x:Name="VoiceHotkeyBox" Grid.Row="2" Grid.Column="1" Margin="0,0,0,6" IsReadOnly="True"
+                     VerticalContentAlignment="Center" IsReadOnlyCaretVisible="False" Cursor="Hand"
+                     PreviewKeyDown="OnHotkeyBoxKeyDown" GotKeyboardFocus="OnHotkeyBoxFocused" LostKeyboardFocus="OnHotkeyBoxUnfocused" />
+            <TextBlock Grid.Row="3" Text="Voice typing (any app):" VerticalAlignment="Center" Margin="0,0,10,0" />
+            <TextBox x:Name="TypingHotkeyBox" Grid.Row="3" Grid.Column="1" IsReadOnly="True"
                      VerticalContentAlignment="Center" IsReadOnlyCaretVisible="False" Cursor="Hand"
                      PreviewKeyDown="OnHotkeyBoxKeyDown" GotKeyboardFocus="OnHotkeyBoxFocused" LostKeyboardFocus="OnHotkeyBoxUnfocused" />
         </Grid>
@@ -66,6 +71,17 @@
                       AutomationProperties.Name="When you finish speaking">
                 <ComboBoxItem Content="Save it as a task" />
                 <ComboBoxItem Content="Open it in the quick-add popup" />
+            </ComboBox>
+        </DockPanel>
+        <CheckBox x:Name="VoiceTypingBox" Margin="0,12,0,0"
+                  Checked="OnVoiceTypingChanged" Unchecked="OnVoiceTypingChanged" />
+        <TextBlock x:Name="VoiceTypingText" Opacity="0.7" FontSize="11" TextWrapping="Wrap" Margin="20,2,0,0" />
+        <DockPanel Margin="20,6,0,0">
+            <TextBlock Text="Put the words in by:" VerticalAlignment="Center" Margin="0,0,10,0" />
+            <ComboBox x:Name="VoiceTypingMethodBox" Width="300" HorizontalAlignment="Left" SelectionChanged="OnVoiceTypingMethodChanged"
+                      AutomationProperties.Name="Put the words in by">
+                <ComboBoxItem Content="Pasting (fast, works almost everywhere)" />
+                <ComboBoxItem Content="Typing them letter by letter (slower)" />
             </ComboBox>
         </DockPanel>
         <DockPanel Margin="0,10,0,0">

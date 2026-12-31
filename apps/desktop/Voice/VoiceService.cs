@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net.Http;
 using System.Windows.Threading;
+using SnapDo.App.Interop;
 using SnapDo.Core;
 using SnapDo.Core.Voice;
 using static SnapDo.App.Interop.NativeMethods;
@@ -116,7 +117,8 @@ internal sealed class VoiceService : IDisposable
     /// otherwise it listens until the hotkey is let go (or pressed again), then returns what was said: null when
     /// cancelled or nothing was understood (the overlay says why).
     /// </summary>
-    public async Task<VoiceResult?> HotkeyPressedAsync(HotkeyGesture gesture)
+    /// <param name="listening">What the voice bar says while you speak, e.g. "Listening for Telegram".</param>
+    public async Task<VoiceResult?> HotkeyPressedAsync(HotkeyGesture gesture, string listening = "Listening")
     {
         if (_busy)
         {
@@ -132,7 +134,7 @@ internal sealed class VoiceService : IDisposable
         _unloadTimer.Stop();
         try
         {
-            return await ListenAsync(gesture);
+            return await ListenAsync(gesture, listening);
         }
         finally
         {
@@ -141,7 +143,7 @@ internal sealed class VoiceService : IDisposable
         }
     }
 
-    private async Task<VoiceResult?> ListenAsync(HotkeyGesture gesture)
+    private async Task<VoiceResult?> ListenAsync(HotkeyGesture gesture, string listening)
     {
         var overlay = _overlay ??= new VoiceOverlay();
         overlay.SetText(string.Empty, false); // nothing left over from the last time
@@ -156,7 +158,7 @@ internal sealed class VoiceService : IDisposable
         using var mic = new Microphone();
         string liveText = string.Empty;
         var rightToLeft = settings.Languages.All(l => l.IsRightToLeft);
-        mic.Samples += samples => _worker.Post(() =>
+        void Push(float[] samples) => _worker.Post(() =>
         {
             if (utterance?.Push(samples) == true)
             {
@@ -164,6 +166,14 @@ internal sealed class VoiceService : IDisposable
                 rightToLeft = utterance.Language?.IsRightToLeft ?? rightToLeft;
             }
         });
+        var testAudio = TestAudio();
+        mic.Samples += samples =>
+        {
+            if (testAudio is null)
+            {
+                Push(samples);
+            }
+        };
         try
         {
             mic.Start();
@@ -177,14 +187,24 @@ internal sealed class VoiceService : IDisposable
                 : "No microphone found.");
             return null;
         }
+        if (testAudio is not null)
+        {
+            for (var i = 0; i < testAudio.Length; i += 800)
+            {
+                Push(testAudio[i..Math.Min(i + 800, testAudio.Length)]);
+            }
+        }
         // Watch the keys from the start: a tap or a release counts even while the models are still loading.
         var ready = false;
         _stop = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var stop = _stop;
         var shownText = string.Empty;
         string ListeningHint() => _tapMode
-            ? $"Listening… press {gesture} again to finish · Esc cancels"
-            : $"Listening… let go of {gesture} to finish · Esc cancels";
+            ? $"{listening}… press {gesture} again to finish · Esc cancels"
+            : $"{listening}… let go of {gesture} to finish · Esc cancels";
+        // Esc belongs to SnapDo while you speak, so it doesn't also close the chat or dialog you're typing into.
+        // If another app holds Esc as a hotkey, the key check below still sees it.
+        using var escape = TryRegisterEscape(() => stop.TrySetResult(false));
         var timer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(40) };
         timer.Tick += (_, _) =>
         {
@@ -283,6 +303,39 @@ internal sealed class VoiceService : IDisposable
         }
         overlay.Hide();
         return new VoiceResult(text, utterance.Language);
+    }
+
+    /// <summary>
+    /// For end-to-end tests only: with a scratch data folder (SNAPDO_DATA_DIR) and SNAPDO_VOICE_TEST_AUDIO naming
+    /// a file of 16 kHz mono float samples, that file is heard instead of the microphone.
+    /// </summary>
+    private static float[]? TestAudio()
+    {
+        if (Environment.GetEnvironmentVariable("SNAPDO_DATA_DIR") is not { Length: > 0 }
+            || Environment.GetEnvironmentVariable("SNAPDO_VOICE_TEST_AUDIO") is not { Length: > 0 } path
+            || !System.IO.File.Exists(path))
+        {
+            return null;
+        }
+        var bytes = System.IO.File.ReadAllBytes(path);
+        var samples = new float[bytes.Length / 4];
+        Buffer.BlockCopy(bytes, 0, samples, 0, samples.Length * 4);
+        return samples;
+    }
+
+        private static GlobalHotkey? TryRegisterEscape(Action pressed)
+    {
+        try
+        {
+            var hotkey = new GlobalHotkey(0, VK_ESCAPE, "Esc");
+            hotkey.Pressed += (_, _) => pressed();
+            return hotkey;
+        }
+        catch (InvalidOperationException ex)
+        {
+            Log.Info($"Voice: Esc isn't free as a hotkey ({ex.Message})");
+            return null;
+        }
     }
 
     private int _overlayGeneration;

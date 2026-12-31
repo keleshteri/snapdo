@@ -18,9 +18,12 @@ internal static partial class NativeMethods
     public const ushort VK_LWIN = 0x5B;
     public const ushort VK_RWIN = 0x5C;
     public const ushort VK_C = 0x43;
+    public const ushort VK_V = 0x56;
+    public const ushort VK_RETURN = 0x0D;
 
     public const uint INPUT_KEYBOARD = 1;
     public const uint KEYEVENTF_KEYUP = 0x0002;
+    public const uint KEYEVENTF_UNICODE = 0x0004;
 
     public static readonly IntPtr HWND_MESSAGE = new(-3);
 
@@ -96,6 +99,13 @@ internal static partial class NativeMethods
     {
         type = INPUT_KEYBOARD,
         U = new InputUnion { ki = new KEYBDINPUT { wVk = vk, dwFlags = up ? KEYEVENTF_KEYUP : 0 } },
+    };
+
+    /// <summary>One UTF-16 unit typed as itself, whatever the keyboard layout.</summary>
+    public static INPUT Unicode(char c, bool up) => new()
+    {
+        type = INPUT_KEYBOARD,
+        U = new InputUnion { ki = new KEYBDINPUT { wScan = c, dwFlags = KEYEVENTF_UNICODE | (up ? KEYEVENTF_KEYUP : 0) } },
     };
 
     public static bool IsKeyDown(ushort vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
